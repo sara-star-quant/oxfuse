@@ -117,7 +117,7 @@ jobs:
         working-directory: dist
         run: |
           for f in oxfuse-*; do gh attestation verify "$f" --repo "$GITHUB_REPOSITORY"; done
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       # Scorecard's Signed-Releases check looks for a signature file next to each
       # release asset; the attestation above does not count for it.
       - name: Sign every file and verify the bundles
