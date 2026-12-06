@@ -4,6 +4,8 @@ All notable changes. The format follows Keep a Changelog; versions follow Semant
 
 ## Unreleased
 
+- The Linux release binaries build on Ubuntu 22.04 and need glibc 2.35 or older. The x86_64 binaries of 0.8.0 and 0.9.0 need glibc 2.43 and do not start on Ubuntu 24.04; `cargo install oxfuse --features onnx` builds from source instead. The packaging smoke test now refuses a binary above that floor.
+
 ## 0.9.0 - 2026-11-25
 
 - 0.9.0 adds conformance: an enclosure of the reference arithmetic over a box of inputs (`analyze`, `analyze_box`) and a verdict on another runtime's outputs against it (`conform`), with no tolerance to choose. It is a minor release because it adds public API and commands; `cargo semver-checks` finds no breaking change against 0.8.0, and the new error variants sit on enums that are already `#[non_exhaustive]`. New error codes: `E022` (an input box with a NaN end or `lo > hi`), `E114` and `E115` (`conform`: outputs not inside the enclosure, and outputs that do not match the graph).

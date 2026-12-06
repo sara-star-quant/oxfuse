@@ -12,12 +12,30 @@ entries, owner root, time 0.
 import gzip
 import hashlib
 import io
+import re
 import subprocess
 import sys
 import tarfile
 import tempfile
 import zipfile
 from pathlib import Path
+
+
+# Ubuntu 22.04, the oldest distribution the Linux binaries must start on.
+MAX_GLIBC = (2, 35)
+
+
+def glibc_floor(binary):
+    found = [(int(a), int(b)) for a, b in re.findall(rb"GLIBC_(\d+)\.(\d+)", binary)]
+    return max(found, default=None)
+
+
+def check_glibc(binary, target):
+    if "linux-gnu" not in target:
+        return
+    floor = glibc_floor(binary)
+    if floor is None or floor > MAX_GLIBC:
+        sys.exit(f"{target} binary asks for glibc {floor}, supported up to {MAX_GLIBC}")
 
 
 def is_windows(target):
@@ -114,6 +132,7 @@ def smoke(archive, version, target, examples):
         names = extract(archive, target, tmp)
         check_layout(names, version, target)
         exe = str(Path(tmp, f"oxfuse-{version}-{target}", binary_name(target)))
+        check_glibc(Path(exe).read_bytes(), target)
         reported = run([exe, "--version"]).decode().strip()
         if reported != f"oxfuse {version}":
             sys.exit(f"--version printed {reported!r}")
