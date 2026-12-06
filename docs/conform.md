@@ -19,6 +19,7 @@ oxfuse conform out.json --graph examples/tiny_mlp.json --inputs examples/tiny_ml
 
 ```
 out: 4 of 4 inside, 0 outside, 0 unresolved
+out: enclosure reach over value: median 2.4e-7, max 2.4e-7
 verdict: inside
 ```
 
@@ -30,16 +31,17 @@ A copy with one element moved from 1.0 to 1.5:
 
 ```
 out: 3 of 4 inside, 1 outside, 0 unresolved; first outside at index 2: 1.5 is not in [0.9999999105930306, 1.0000001192092918]
+out: enclosure reach over value: median 2.4e-7, max 2.4e-7
 verdict: outside
 ```
 
-The report goes to standard output, one line per output with the first element that is outside; the last line is the verdict.
+The report goes to standard output: for each output a line with the counts and the first element that is outside, then, for point inputs, how far the enclosure reaches. The last line is the verdict.
 
 ## What the verdicts mean
 
 - **inside**: the value is a finite number between the two ends of the enclosure, ends included. The ends are compared as float64, not rounded to float32.
 - **outside**: the value is a finite number past a finite end of the enclosure, whatever the other end is.
-- **unresolved**: the enclosure is unbounded on a side (a divisor whose range reaches zero, or a result that can pass the largest float32) and the value is not past the finite end, or the value is not a finite number. Neither is ever a pass.
+- **unresolved**: the enclosure is unbounded on a side (a divisor whose range reaches zero, or a result that can pass the largest float32) and the value is not past the finite end, or the value is not a finite number, or, for point inputs, the enclosure is too wide to confirm the reference value: from that value it reaches at least as far as zero is. Every enclosure of a nonzero value that contains zero is such a case. None of these is ever a pass.
 
 The run's verdict is outside if any element is outside, else unresolved if any is unresolved, else inside. The exit code is 0 only for inside. For outside and unresolved it is 1, the report is still printed to standard output, and the error line says which (`error[E114]`).
 
@@ -47,9 +49,15 @@ A file that does not match the graph is an error with no verdict: an output of t
 
 ## What outside means, and does not
 
-The enclosure is the range of the reference arithmetic of this graph: the operator order, the fused multiply-add chain of every `MatMul`, the own `exp`. Outside means the value is not explained by that model. A runtime that sums in another order has its own rounding error, so with a point input, where the enclosure is only a few ulp wide, it can be outside and still be accurate; a wider box gives a wider enclosure. Outside is evidence that the outputs do not follow the reference contract, not a measurement of how wrong they are. Inside means the value lies in the enclosure, not that it came from an input in the box.
+The enclosure is the range of the reference arithmetic of this graph: the operator order, the fused multiply-add chain of every `MatMul`, the own `exp`. Outside means the value is not explained by that model. A runtime that sums in another order has its own rounding error, so it can be outside and still be accurate; a wider box gives a wider enclosure. Outside is evidence that the outputs do not follow the reference contract, not a measurement of how wrong they are. Inside means the value lies in the enclosure, not that it came from an input in the box.
 
 It does not run the other runtime, rank anything, or apply a tolerance. The GPU backend is allowed by the contract to differ from the reference ([semantics.md](semantics.md)), so its outputs can be outside without being a defect.
+
+## How much inside means
+
+The enclosure adds a worst case for every rounding step, so it grows with the inner dimension of a `MatMul` and much faster with depth. A wide enclosure contains many wrong values: read the `enclosure reach over value` line, the distance from the reference value to the farther end of its enclosure over the size of that value. Each element is judged against its own enclosure, so the max is the largest relative error that any element lets pass (a max of `1e-2` means some element accepts a one percent error) and the median shows the typical element.
+
+An element whose reach is 1 or more is unresolved, so a network too deep to check does not pass. Neither does a value that nearly cancels, such as a sum much smaller than its terms: even in a shallow network, and even for the reference backend's own output, the rounding bound can reach zero, and the run is then unresolved. What can still pass with a wide enclosure: an element whose reference value is exactly zero, an output squeezed into a fixed range (`Sigmoid`), and any element when an input is a box, since a box has no single reference value.
 
 ## For comparison: tolerances elsewhere
 

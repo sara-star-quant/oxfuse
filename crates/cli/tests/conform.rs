@@ -327,3 +327,173 @@ fn the_documented_examples_are_what_the_command_prints() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// A ReLU network 64 wide and 12 deep. Its enclosure is far wider than its outputs.
+/// `bias0` is added to column 0 of the output, to put one huge element beside ordinary ones.
+fn deep_graph(dir: &Path, bias0: f32) -> (PathBuf, PathBuf) {
+    let mut bias = vec![0.0f32; 64];
+    bias[0] = bias0;
+    deep_graph_with(dir, &bias, false)
+}
+
+/// As `deep_graph`, with the whole output bias and an optional `Relu` before it.
+fn deep_graph_with(dir: &Path, bias: &[f32], relu_last: bool) -> (PathBuf, PathBuf) {
+    const N: usize = 64;
+    let mut state = 1u32;
+    let mut next = move || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0
+    };
+    let mut constants = Vec::new();
+    let mut nodes = Vec::new();
+    let mut last = "x".to_owned();
+    for layer in 0..12 {
+        let weights: Vec<f32> = (0..N * N).map(|_| next() * 0.306).collect();
+        constants.push(serde_json::json!(
+            {"name": format!("w{layer}"), "dtype": "f32", "shape": [N, N], "values": weights}
+        ));
+        nodes.push(serde_json::json!(
+            {"name": format!("m{layer}"), "op": "MatMul", "inputs": [last, format!("w{layer}")]}
+        ));
+        nodes.push(serde_json::json!(
+            {"name": format!("r{layer}"), "op": "Relu", "inputs": [format!("m{layer}")]}
+        ));
+        last = format!("r{layer}");
+    }
+    // A linear last layer gives outputs of both signs.
+    if !relu_last {
+        nodes.pop();
+        last = "m11".to_owned();
+    }
+    constants.push(serde_json::json!(
+        {"name": "b", "dtype": "f32", "shape": [N], "values": bias}
+    ));
+    nodes.push(serde_json::json!({"name": "out", "op": "Add", "inputs": [last, "b"]}));
+    let graph = dir.join("deep.json");
+    fs::write(
+        &graph,
+        serde_json::json!({
+            "format_version": 1,
+            "inputs": [{"name": "x", "dtype": "f32", "shape": [1, N]}],
+            "constants": constants,
+            "nodes": nodes,
+            "outputs": ["out"]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let x: Vec<f32> = (0..N).map(|_| next()).collect();
+    let inputs = dir.join("deep.inputs.json");
+    fs::write(
+        &inputs,
+        serde_json::json!({"x": {"shape": [1, N], "values": x}}).to_string(),
+    )
+    .unwrap();
+    (graph, inputs)
+}
+
+/// Rewrites the values of the single output in `file`.
+fn change_values(file: &Path, change: impl Fn(usize, f64) -> f64) {
+    let mut doc: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+    for (i, v) in doc["outputs"][0]["values"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .enumerate()
+    {
+        *v = serde_json::json!(change(i, v.as_f64().unwrap()));
+    }
+    fs::write(file, doc.to_string()).unwrap();
+}
+
+fn assert_unresolved(output: &Output) {
+    let report = text(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{report}");
+    assert!(report.ends_with("verdict: unresolved\n"), "{report}");
+    assert!(text(&output.stderr).contains("error[E114]"));
+}
+
+#[test]
+fn an_enclosure_too_wide_to_tell_a_value_from_zero_never_passes() {
+    let dir = scratch("too-wide");
+    let (graph, point) = deep_graph(&dir, 0.0);
+    let out = dir.join("out.json");
+    run_to(&graph, Some(&point), "reference", &out);
+    change_values(&out, |_, _| 0.0);
+    assert_unresolved(&conform(&out, &graph, Some(&point)));
+
+    // The same point written as a box with equal ends is still a point.
+    let doc: Value = serde_json::from_str(&fs::read_to_string(&point).unwrap()).unwrap();
+    let x = &doc["x"];
+    let boxed = dir.join("boxed.json");
+    fs::write(
+        &boxed,
+        serde_json::json!({"x": {"shape": x["shape"], "lo": x["values"], "hi": x["values"]}})
+            .to_string(),
+    )
+    .unwrap();
+    assert_unresolved(&conform(&out, &graph, Some(&boxed)));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn one_huge_element_does_not_hide_the_wide_ones_beside_it() {
+    let dir = scratch("huge-column");
+    let (graph, point) = deep_graph(&dir, 1e12);
+    let out = dir.join("out.json");
+    run_to(&graph, Some(&point), "reference", &out);
+    change_values(&out, |i, v| if i == 0 { v } else { -v });
+    assert_unresolved(&conform(&out, &graph, Some(&point)));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_point_run_reports_how_wide_the_enclosure_is() {
+    let dir = scratch("width");
+    let (graph, point) = tiny();
+    let out = dir.join("out.json");
+    run_to(&graph, Some(&point), "reference", &out);
+    let report = text(&conform(&out, &graph, Some(&point)).stdout);
+    assert!(
+        report.contains("\nout: enclosure reach over value: median "),
+        "{report}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// After a `Relu` an enclosure sits to one side of the value, so its half-width says little
+/// about how far it reaches: here the value is `-k` and the enclosure runs to `+k / 3`.
+#[test]
+fn a_lopsided_enclosure_that_reaches_past_zero_never_passes_the_wrong_sign() {
+    let dir = scratch("lopsided");
+    let (graph, point) = deep_graph_with(&dir, &[0.0; 64], true);
+    let doc: Value = serde_json::from_str(&fs::read_to_string(&point).unwrap()).unwrap();
+    let boxed = dir.join("boxed.json");
+    let x = &doc["x"];
+    fs::write(
+        &boxed,
+        serde_json::json!({"x": {"shape": x["shape"], "lo": x["values"], "hi": x["values"]}})
+            .to_string(),
+    )
+    .unwrap();
+    let analyzed = oxfuse(vec![
+        "analyze".into(),
+        graph.into(),
+        "--inputs".into(),
+        boxed.into(),
+    ]);
+    let analyzed: Value = serde_json::from_slice(&analyzed.stdout).unwrap();
+    let bias: Vec<f32> = analyzed["outputs"][0]["hi"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hi| (hi.as_f64().unwrap() * -0.75) as f32)
+        .collect();
+
+    let (graph, point) = deep_graph_with(&dir, &bias, true);
+    let out = dir.join("out.json");
+    run_to(&graph, Some(&point), "reference", &out);
+    change_values(&out, |_, v| v * -0.1);
+    assert_unresolved(&conform(&out, &graph, Some(&point)));
+    let _ = fs::remove_dir_all(&dir);
+}
