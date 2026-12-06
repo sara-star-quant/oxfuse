@@ -33,6 +33,20 @@ def names(archive, windows):
     return [m.name for m in tarfile.open(fileobj=io.BytesIO(data)).getmembers()]
 
 
+class GlibcFloor(unittest.TestCase):
+    def test_the_floor_is_the_highest_version_the_binary_asks_for(self):
+        self.assertEqual(p.glibc_floor(b"x\0GLIBC_2.9\0GLIBC_2.34\0GLIBC_2.2.5\0y"), (2, 34))
+        self.assertIsNone(p.glibc_floor(b"no versions here"))
+
+    def test_a_binary_above_the_supported_glibc_is_refused_only_on_linux_gnu(self):
+        p.check_glibc(b"GLIBC_2.35\0", LINUX)
+        for bad in (b"GLIBC_2.36\0", b"GLIBC_2.43\0", b"nothing"):
+            with self.assertRaises(SystemExit):
+                p.check_glibc(bad, LINUX)
+        p.check_glibc(b"nothing", WINDOWS)
+        p.check_glibc(b"nothing", "aarch64-apple-darwin")
+
+
 class Pack(unittest.TestCase):
     def build(self, tmp, target, version="1.2.3"):
         windows = "windows" in target
