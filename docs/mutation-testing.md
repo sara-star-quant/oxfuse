@@ -4,17 +4,17 @@
 
 ## Result
 
-CPU-side crates, full run of every shard in CI on 2026-11-25 (run 45623619303, `ubuntu-latest`, the 0.9.0 release tree):
+CPU-side crates, full run of every shard in CI on 2026-12-07 (run 47885687311, `ubuntu-latest`, the 0.9.1 release tree):
 
 | Shard | Mutants | Caught | Timed out (counts as caught) | Unviable (do not compile) | Missed |
 |---|---|---|---|---|---|
 | core | 220 | 186 | 0 | 34 | 0 |
-| runtime (6 sub-shards) | 1190 | 1131 | 2 | 57 | 0 |
-| cli | 238 | 193 | 6 | 39 | 0 |
+| runtime (12 sub-shards) | 1190 | 1131 | 2 | 57 | 0 |
+| cli | 270 | 225 | 6 | 39 | 0 |
 | onnx | 293 | 273 | 2 | 18 | 0 |
-| **Total** | **1941** | **1783** | **10** | **148** | **0** |
+| **Total** | **1973** | **1815** | **10** | **148** | **0** |
 
-All 1793 mutants that compile were stopped. The six runtime sub-shards add up to the 1190 mutants `cargo mutants --list` reports for the package with the `parallel` feature; check that sum whenever the shard count changes (shards are numbered from 0, and a skipped shard looks like a smaller total).
+All 1825 mutants that compile were stopped. The twelve runtime sub-shards add up to the 1190 mutants `cargo mutants --list` reports for the package with the `parallel` feature; check that sum whenever the shard count changes (shards are numbered from 0, and a skipped shard looks like a smaller total).
 
 GPU crate, run locally on an Apple M1 Pro (Metal) because it needs a real adapter. It has 624 mutants since the Kani-only file `proofs.rs` is excluded (`.cargo/mutants.toml`). It ran in three passes on 2026-10-23, each on the code of that moment:
 
