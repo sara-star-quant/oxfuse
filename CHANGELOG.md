@@ -4,6 +4,9 @@ All notable changes. The format follows Keep a Changelog; versions follow Semant
 
 ## Unreleased
 
+## 0.9.1 - 2026-12-07
+
+- 0.9.1 fixes two defects of 0.9.0: `conform` passing outputs it could not check, and Linux binaries that did not start on older distributions. The public API does not change, but `conform` now exits 1 for some runs that exited 0.
 - Require `serde_json` 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650). Both need its `raw_value` feature, which oxfuse does not enable.
 - The Linux release binaries build on Ubuntu 22.04 and need glibc 2.35 or older. The x86_64 binaries of 0.8.0 and 0.9.0 need glibc 2.43 and do not start on Ubuntu 24.04; `cargo install oxfuse --features onnx` builds from source instead. The packaging smoke test now refuses a binary above that floor.
 - `oxfuse conform` could answer `inside` for any output of a deep network, because the enclosure had grown wider than the values themselves. For point inputs an element whose enclosure reaches from the reference value at least as far as zero is now `unresolved` (exit 1), and the report says how far the enclosure reaches. This includes a correct value that nearly cancels to zero. Nothing that was outside or unresolved before passes now. See `docs/conform.md`.
