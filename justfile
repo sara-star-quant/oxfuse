@@ -71,8 +71,8 @@ mutants_opts := "-j 2 --timeout-multiplier 5 --minimum-test-timeout 20"
 # All CPU-side shards in a row (about 1 hour on an M1 Pro). The wgpu shard is separate: it needs an adapter.
 mutants: mutants-core mutants-runtime mutants-cli mutants-onnx
 
-mutants-core:
-    cargo mutants -p oxfuse-core --test-workspace true {{mutants_opts}}
+mutants-core *args:
+    cargo mutants -p oxfuse-core --test-workspace true {{mutants_opts}} {{args}}
 
 # The CI job splits this into 12 shards that run in parallel; run one with `just mutants-runtime --shard 2/12` (shards are numbered 0 to 11).
 mutants-runtime *args:

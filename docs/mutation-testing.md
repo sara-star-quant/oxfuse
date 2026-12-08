@@ -32,7 +32,7 @@ A shard is one `cargo mutants` run over one package, with the tests that cover i
 
 | Shard | Recipe | Mutates | Notes |
 |---|---|---|---|
-| core | `just mutants-core` | `crates/core` | |
+| core | `just mutants-core` | `crates/core` | 220 mutants take almost two hours on a hosted runner: CI splits it into 2 sub-shards (`--shard 0/2` and `1/2`) |
 | runtime | `just mutants-runtime` | `crates/runtime`, including the SIMD kernels and `math.rs`; built with the `parallel` feature so the threaded code is compiled | 1190 mutants at about 90 s each on a hosted runner: CI splits it into 12 sub-shards (`--shard k/12`) that run in parallel |
 | cli | `just mutants-cli` | `crates/cli`, built with `wgpu` and `onnx` | runs with an adapter (software Vulkan in CI) |
 | onnx | `just mutants-onnx` | `crates/onnx` | tested by its own package only |
