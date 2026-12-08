@@ -114,9 +114,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: core
-            args: "-p oxfuse-core"
-            check: "--full --only crates/core/"
+          - name: core-1
+            args: "-p oxfuse-core --shard 0/2"
+            check: "--only crates/core/"
+          - name: core-2
+            args: "-p oxfuse-core --shard 1/2"
+            check: "--only crates/core/"
           - name: runtime-1
             args: "-p oxfuse-runtime --features parallel --shard 0/12"
             check: "--only crates/runtime/"
