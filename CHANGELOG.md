@@ -4,6 +4,8 @@ All notable changes. The format follows Keep a Changelog; versions follow Semant
 
 ## Unreleased
 
+- `oxfuse-wgpu` on a software DX12 adapter (Windows without a GPU) now makes devices, compiles pipelines, submits and waits one thread at a time. The renderer Windows ships could end the process with an access violation when threads drove it at once. Real GPUs are unaffected.
+
 ## 0.9.1 - 2026-12-07
 
 - 0.9.1 fixes two defects of 0.9.0: `conform` passing outputs it could not check, and Linux binaries that did not start on older distributions. The public API does not change, but `conform` now exits 1 for some runs that exited 0.

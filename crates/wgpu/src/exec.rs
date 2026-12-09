@@ -463,7 +463,7 @@ impl WgpuExecutable {
         let staging = self.staging_buffer(size);
         let mut encoder = device.create_command_encoder(&Default::default());
         encoder.copy_buffer_to_buffer(&tensor.buffer, 0, &staging, 0, size);
-        let submission = self.ctx.queue().submit([encoder.finish()]);
+        let submission = self.ctx.submit(encoder.finish());
         let mut tensors = self.read_staged(submission, vec![(staging, tensor.shape.clone())])?;
         Ok(tensors.remove(0))
     }
@@ -484,7 +484,6 @@ impl WgpuExecutable {
         submission: wgpu::SubmissionIndex,
         staged: Vec<(wgpu::Buffer, Vec<usize>)>,
     ) -> Result<Vec<Tensor>, Error> {
-        let device = self.ctx.device();
         let (sender, receiver) = std::sync::mpsc::channel();
         for (index, (staging, _)) in staged.iter().enumerate() {
             let sender = sender.clone();
@@ -514,7 +513,7 @@ impl WgpuExecutable {
             if remaining.is_zero() {
                 return Err(backend_error("timed out waiting for the device"));
             }
-            device
+            self.ctx
                 .poll(wgpu::PollType::Wait {
                     submission_index: Some(submission.clone()),
                     timeout: Some(remaining),
@@ -677,7 +676,7 @@ impl WgpuExecutable {
             );
             results.push(DeviceTensor { buffer, shape });
         }
-        self.ctx.queue().submit([encoder.finish()]);
+        self.ctx.submit(encoder.finish());
         drop(scratch);
         self.check_device()?;
         Ok(results)
@@ -720,7 +719,7 @@ impl WgpuExecutable {
             self.encode_pass(&mut encoder, &mut slots);
             staging_of.push(self.stage_outputs(&mut encoder, &slots, &mut staged));
         }
-        let submission = self.ctx.queue().submit([encoder.finish()]);
+        let submission = self.ctx.submit(encoder.finish());
         drop(scratch);
         let tensors = self.read_staged(submission, staged)?;
         Ok(staging_of
@@ -787,7 +786,7 @@ impl WgpuExecutable {
         // One staging buffer per distinct output slot; a slot listed twice is read once.
         let mut staged = Vec::new();
         let staging_of = self.stage_outputs(&mut encoder, &slots, &mut staged);
-        let submission = self.ctx.queue().submit([encoder.finish()]);
+        let submission = self.ctx.submit(encoder.finish());
         drop(scratch);
         let tensors = self.read_staged(submission, staged)?;
         Ok(plan
