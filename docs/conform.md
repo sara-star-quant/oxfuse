@@ -47,6 +47,18 @@ The run's verdict is outside if any element is outside, else unresolved if any i
 
 A file that does not match the graph is an error with no verdict: an output of the graph that is missing, an output the graph does not have, a different shape, an output named twice, or a file that is not valid outputs JSON (`error[E115]`, `error[E111]`, `error[E113]`). NaN and infinity are not valid JSON, so a file that contains one is rejected as unreadable instead of getting a verdict.
 
+## Step by step: `--trace`
+
+The enclosure of a deep network is wide, so a wrong layer early on can hide inside it. `--trace FILE` takes intermediate values in the same JSON format as the outputs file (one entry per value, named as in the graph). Each traced value is then judged from the traced values before it, not from the graph's inputs: the graph is cut at every traced value, the consumers read the observed tensor, and the traced step is recomputed from what the other runtime had in hand. One wrong layer is then outside at its own step and inside after it. The outputs are judged the same way, from the last traced values before them.
+
+    oxfuse conform out.json --graph model.json --inputs in.json --trace trace.json
+    step projection (MatMul): 3 of 4 inside, 1 outside, 0 unresolved; first outside at index 0: ...
+    step biased (Add): 4 of 4 inside, 0 outside, 0 unresolved
+    verdict: outside
+    first outside step: projection (MatMul)
+
+Steps print in execution order and the last line names the first one that is outside. A traced name that is not a value of the graph, is a graph input or is a constant is an error (`E115`), as is a different shape. An empty trace file gives the report of no trace. A value an ONNX model aliases (`Identity`, `Dropout`) has no step of its own, so name its source. A step judged from an observed value only says that step is explained by the reference arithmetic; it does not say the earlier values were right.
+
 ## What outside means, and does not
 
 The enclosure is the range of the reference arithmetic of this graph: the operator order, the fused multiply-add chain of every `MatMul`, the own `exp`. Outside means the value is not explained by that model. A runtime that sums in another order has its own rounding error, so it can be outside and still be accurate; a wider box gives a wider enclosure. Outside is evidence that the outputs do not follow the reference contract, not a measurement of how wrong they are. Inside means the value lies in the enclosure, not that it came from an input in the box.
