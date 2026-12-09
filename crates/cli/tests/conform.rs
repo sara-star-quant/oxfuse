@@ -497,3 +497,135 @@ fn a_lopsided_enclosure_that_reaches_past_zero_never_passes_the_wrong_sign() {
     assert_unresolved(&conform(&out, &graph, Some(&point)));
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// `conform` with a trace file of intermediate values.
+fn conform_traced(outputs: &Path, graph: &Path, inputs: &Path, trace: &Path) -> Output {
+    oxfuse(vec![
+        "conform".into(),
+        outputs.into(),
+        "--graph".into(),
+        graph.into(),
+        "--inputs".into(),
+        inputs.into(),
+        "--trace".into(),
+        trace.into(),
+    ])
+}
+
+fn tensors(entries: &[(&str, &[usize], &[f32])]) -> String {
+    let list: Vec<Value> = entries
+        .iter()
+        .map(|(name, shape, values)| serde_json::json!({"name": name, "shape": shape, "values": values}))
+        .collect();
+    serde_json::json!({ "outputs": list }).to_string()
+}
+
+#[test]
+fn a_correct_trace_is_inside_at_every_step() {
+    let dir = scratch("trace-ok");
+    let (graph, point) = tiny();
+    let out = dir.join("out.json");
+    let trace = dir.join("trace.json");
+    fs::write(&out, tensors(&[("out", &[2, 2], &[0.0, 1.0, 1.0, 0.0])])).unwrap();
+    fs::write(
+        &trace,
+        tensors(&[
+            ("projection", &[2, 2], &[4.0, 1.0, -1.0, 3.0]),
+            ("biased", &[2, 2], &[-1.0, 1.0, 1.0, -1.0]),
+        ]),
+    )
+    .unwrap();
+    let v = conform_traced(&out, &graph, &point, &trace);
+    let report = text(&v.stdout);
+    assert!(v.status.success(), "{report}{}", text(&v.stderr));
+    assert!(
+        report.contains("step projection (MatMul): 4 of 4 inside"),
+        "{report}"
+    );
+    assert!(
+        report.contains("step biased (Add): 4 of 4 inside"),
+        "{report}"
+    );
+    assert!(report.ends_with("verdict: inside\n"), "{report}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_wrong_layer_is_outside_at_its_own_step_and_inside_after_it() {
+    let dir = scratch("trace-bad");
+    let (graph, point) = tiny();
+    let out = dir.join("out.json");
+    let trace = dir.join("trace.json");
+    // The first layer is off by 1e-3; everything after it is computed correctly from that value.
+    fs::write(&out, tensors(&[("out", &[2, 2], &[0.0, 1.0, 1.0, 0.0])])).unwrap();
+    let wrong = 4.001f32;
+    fs::write(
+        &trace,
+        tensors(&[
+            ("projection", &[2, 2], &[wrong, 1.0, -1.0, 3.0]),
+            ("biased", &[2, 2], &[wrong + -5.0, 1.0, 1.0, -1.0]),
+        ]),
+    )
+    .unwrap();
+    let v = conform_traced(&out, &graph, &point, &trace);
+    let report = text(&v.stdout);
+    assert_eq!(v.status.code(), Some(1), "{report}{}", text(&v.stderr));
+    assert!(
+        report.contains("step projection (MatMul): 3 of 4 inside, 1 outside"),
+        "{report}"
+    );
+    assert!(
+        report.contains("step biased (Add): 4 of 4 inside"),
+        "{report}"
+    );
+    assert!(report.contains("verdict: outside"), "{report}");
+    assert!(
+        report.ends_with("first outside step: projection (MatMul)\n"),
+        "{report}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_empty_trace_gives_the_report_of_no_trace() {
+    let dir = scratch("trace-empty");
+    let (graph, point) = tiny();
+    let out = dir.join("out.json");
+    run_to(&graph, Some(&point), "reference", &out);
+    let trace = dir.join("trace.json");
+    fs::write(&trace, tensors(&[])).unwrap();
+    let plain = conform(&out, &graph, Some(&point));
+    let traced = conform_traced(&out, &graph, &point, &trace);
+    assert_eq!(text(&plain.stdout), text(&traced.stdout));
+    assert_eq!(plain.status.code(), traced.status.code());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_trace_value_the_graph_cannot_have_is_a_named_error() {
+    let dir = scratch("trace-name");
+    let (graph, point) = tiny();
+    let out = dir.join("out.json");
+    run_to(&graph, Some(&point), "reference", &out);
+    for (name, why) in [
+        ("nope", "is not a value of the graph"),
+        ("x", "is a graph input"),
+        ("w", "is a constant"),
+    ] {
+        let trace = dir.join("trace.json");
+        let shape: &[usize] = if name == "w" { &[3, 2] } else { &[2, 3] };
+        fs::write(
+            &trace,
+            tensors(&[(name, shape, &vec![0.0; shape.iter().product()])]),
+        )
+        .unwrap();
+        let v = conform_traced(&out, &graph, &point, &trace);
+        let err = text(&v.stderr);
+        assert_eq!(v.status.code(), Some(1), "{err}");
+        assert!(
+            err.contains("E115") && err.contains(why) && err.contains(name),
+            "{err}"
+        );
+    }
+    let _ = fs::remove_dir_all(&dir);
+}

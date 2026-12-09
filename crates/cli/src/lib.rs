@@ -9,6 +9,7 @@ mod error;
 mod format;
 mod loader;
 mod manifest;
+mod slice;
 
 #[cfg(feature = "wgpu")]
 pub use commands::gpu_selftest;

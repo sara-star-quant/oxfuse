@@ -9,8 +9,10 @@
 
 use crate::commands::{Dims, boxes_of, load_and_bind};
 use crate::compare::load_outputs;
+use crate::slice::slice;
 use crate::{CliError, RunFailure};
 use oxfuse_runtime::{Backend, ReferenceBackend, Tensor};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// What one element of the outputs file is against its enclosure.
@@ -85,8 +87,9 @@ fn reason(text: String) -> CliError {
 }
 
 /// Checks `outputs_path` (the JSON `run` prints) against the graph over the inputs (points or
-/// boxes). The report goes to stdout; anything but an overall `inside` is a failure that
-/// carries the report.
+/// boxes). With `trace_path` (the same format, holding intermediate values) each traced value is
+/// also judged from the traced values before it, so the first wrong step stands out. The report
+/// goes to stdout; anything but an overall `inside` is a failure that carries the report.
 // A failure carries its error and the report to show with it, once per run.
 #[allow(clippy::result_large_err)]
 pub fn conform(
@@ -94,11 +97,32 @@ pub fn conform(
     graph_path: &Path,
     inputs_path: Option<&Path>,
     dims: &Dims,
+    trace_path: Option<&Path>,
 ) -> Result<String, RunFailure> {
     let run = || -> Result<(String, &'static str), CliError> {
         let given = load_outputs(outputs_path)?;
         let (graph, bound) = load_and_bind(graph_path, inputs_path, dims)?;
-        let (los, his) = boxes_of(bound);
+        let (mut los, mut his) = boxes_of(bound);
+        let traced = match trace_path {
+            Some(path) => load_outputs(path)?,
+            None => BTreeMap::new(),
+        };
+        let (graph, steps) = if traced.is_empty() {
+            (graph, Vec::new())
+        } else {
+            let mut tensors = BTreeMap::new();
+            for (name, file) in &traced {
+                let tensor = Tensor::new(file.shape.clone(), file.values.clone())
+                    .map_err(|e| reason(format!("trace value `{name}`: {e}")))?;
+                tensors.insert(name.clone(), tensor);
+            }
+            let sliced = slice(&graph, &tensors)?;
+            for extra in sliced.extra_inputs {
+                los.push(extra.clone());
+                his.push(extra);
+            }
+            (sliced.graph, sliced.steps)
+        };
         let enclosures = oxfuse_runtime::analyze_box(&graph, &los, &his)?;
         // For a point there is one reference result to hold the enclosure's width against.
         let reference = if is_point(&los, &his) {
@@ -116,12 +140,23 @@ pub fn conform(
         }
         let mut report = String::new();
         let (mut outside, mut unresolved) = (0usize, 0usize);
+        let mut first_outside_step = None;
+        let first_step = enclosures.len().saturating_sub(steps.len());
         for (index, e) in enclosures.iter().enumerate() {
+            let step = index.checked_sub(first_step).and_then(|at| steps.get(at));
+            let label = match step {
+                Some(step) => format!("step {} ({})", step.name, step.op),
+                None => e.name.clone(),
+            };
             let reference = reference
                 .as_ref()
                 .and_then(|outputs| outputs.get(index))
                 .map(Tensor::data);
-            let got = given.get(&e.name).ok_or_else(|| {
+            let got = match step {
+                Some(step) => traced.get(&step.name),
+                None => given.get(&e.name),
+            }
+            .ok_or_else(|| {
                 reason(format!(
                     "output `{}` is missing from the outputs file",
                     e.name
@@ -130,7 +165,7 @@ pub fn conform(
             if got.shape != e.shape {
                 return Err(reason(format!(
                     "output `{}` has shape {:?} in the outputs file and {:?} in the graph",
-                    e.name, got.shape, e.shape
+                    label, got.shape, e.shape
                 )));
             }
             let (mut inside_n, mut outside_n, mut unresolved_n) = (0usize, 0usize, 0usize);
@@ -158,7 +193,7 @@ pub fn conform(
             }
             report.push_str(&format!(
                 "{}: {inside_n} of {} inside, {outside_n} outside, {unresolved_n} unresolved",
-                e.name,
+                label,
                 got.values.len()
             ));
             if let Some(i) = first {
@@ -171,14 +206,20 @@ pub fn conform(
             if let Some((median, max)) = median_and_max(ratios) {
                 report.push_str(&format!(
                     "{}: enclosure reach over value: median {median:.1e}, max {max:.1e}\n",
-                    e.name
+                    label
                 ));
+            }
+            if let (Some(step), true, None) = (step, outside_n > 0, &first_outside_step) {
+                first_outside_step = Some(format!("{} ({})", step.name, step.op));
             }
             outside += outside_n;
             unresolved += unresolved_n;
         }
         let verdict = overall(outside, unresolved);
         report.push_str(&format!("verdict: {verdict}\n"));
+        if let Some(step) = first_outside_step {
+            report.push_str(&format!("first outside step: {step}\n"));
+        }
         Ok((report, verdict))
     };
     match run() {

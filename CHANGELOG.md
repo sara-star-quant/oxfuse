@@ -4,6 +4,8 @@ All notable changes. The format follows Keep a Changelog; versions follow Semant
 
 ## Unreleased
 
+- `oxfuse conform --trace FILE` judges intermediate values step by step: each traced value is checked from the traced values before it, so a wrong layer is outside at its own step and the report ends with `first outside step: NAME (OP)`. The library function `oxfuse::conform` takes the trace path as a new last argument.
+
 - The value a `Min`, `Max` or `Clip` node produces now carries its ONNX output name in graph dumps. Before, it ended in `.max` or `.fold` plus a number.
 
 - `oxfuse-wgpu` on a software DX12 adapter (Windows without a GPU) now makes devices, compiles pipelines, submits and waits one thread at a time. The renderer Windows ships could end the process with an access violation when threads drove it at once. Real GPUs are unaffected.

@@ -78,6 +78,9 @@ enum Command {
         /// Value for a named dimension of an ONNX model, as NAME=VALUE; repeatable
         #[arg(long = "dim", value_parser = parse_dim)]
         dim: Vec<(String, usize)>,
+        /// Intermediate values in the outputs format: each is also judged from the traced values before it
+        #[arg(long)]
+        trace: Option<PathBuf>,
     },
     /// Certify the outputs: print each value with a bound on its distance from the exact result
     Analyze {
@@ -170,14 +173,17 @@ fn main() -> ExitCode {
             graph,
             inputs,
             dim,
+            trace,
         } => match oxfuse_cli::dims_from_args(dim) {
-            Ok(dims) => oxfuse_cli::conform(outputs, graph, inputs.as_deref(), &dims)
-                .map(|report| (report, String::new()))
-                .map_err(|failure| {
-                    // The report goes to stdout even when the verdict fails the run.
-                    let _ = emit(&failure.stdout, "");
-                    (failure.error, failure.stderr)
-                }),
+            Ok(dims) => {
+                oxfuse_cli::conform(outputs, graph, inputs.as_deref(), &dims, trace.as_deref())
+                    .map(|report| (report, String::new()))
+                    .map_err(|failure| {
+                        // The report goes to stdout even when the verdict fails the run.
+                        let _ = emit(&failure.stdout, "");
+                        (failure.error, failure.stderr)
+                    })
+            }
             Err(error) => Err((error, String::new())),
         },
         Command::Analyze { file, inputs, dim } => oxfuse_cli::dims_from_args(dim)
