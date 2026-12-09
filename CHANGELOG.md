@@ -4,6 +4,8 @@ All notable changes. The format follows Keep a Changelog; versions follow Semant
 
 ## Unreleased
 
+- The value a `Min`, `Max` or `Clip` node produces now carries its ONNX output name in graph dumps. Before, it ended in `.max` or `.fold` plus a number.
+
 - `oxfuse-wgpu` on a software DX12 adapter (Windows without a GPU) now makes devices, compiles pipelines, submits and waits one thread at a time. The renderer Windows ships could end the process with an access violation when threads drove it at once. Real GPUs are unaffected.
 
 ## 0.9.1 - 2026-12-07

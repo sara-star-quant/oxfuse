@@ -252,13 +252,14 @@ impl Cx<'_> {
         for (i, name) in rest.iter().enumerate() {
             let next = self.tensor(name, name)?;
             let shape = self.broadcast_shape(n, &acc, &next)?;
-            // Node names only keep the steps apart; the output keeps its ONNX name.
-            acc = self.emit(
-                &format!("{out}.fold{}", i + 1),
-                op.clone(),
-                &[&acc, &next],
-                shape,
-            )?;
+            // The last step carries the ONNX output name, so a trace finds it;
+            // earlier steps only keep the names apart.
+            let name = if i + 1 == rest.len() {
+                out.clone()
+            } else {
+                format!("{out}.fold{}", i + 1)
+            };
+            acc = self.emit(&name, op.clone(), &[&acc, &next], shape)?;
         }
         self.define(&out, Val::Tensor(acc));
         Ok(())
@@ -287,7 +288,7 @@ impl Cx<'_> {
             .into_iter()
             .filter_map(|(name, op, what)| name.filter(|s| !s.is_empty()).map(|s| (s, op, what)))
             .collect();
-        for (name, op, what) in &present {
+        for (at, (name, op, what)) in present.iter().enumerate() {
             let bound = self.tensor(name, name)?;
             if !bound.shape.is_empty() {
                 return Err(shape_err(
@@ -296,7 +297,12 @@ impl Cx<'_> {
                 ));
             }
             let shape = y.shape.clone();
-            y = self.emit(&format!("{out}.{what}"), op.clone(), &[&y, &bound], shape)?;
+            let step = if at + 1 == present.len() {
+                out.clone()
+            } else {
+                format!("{out}.{what}")
+            };
+            y = self.emit(&step, op.clone(), &[&y, &bound], shape)?;
         }
         self.define(&out, Val::Tensor(y));
         Ok(())
