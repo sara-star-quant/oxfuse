@@ -17,6 +17,10 @@ Notes on the first row, from the full runs in the test suite: Relu was bit-exact
 
 The Tesla T4 row is the first real NVIDIA card. Like the Metal rows, its MatMul fuses multiply-add and flushes subnormals. It now matches the reference bit for bit on every case in the test suite (0 ulp); before matmul fused, it was 1720 ulp off on the cancelling sums. The Sigmoid figure is the self-test sample, not the full sweep.
 
+## Windows without a GPU
+
+The software adapter that Windows ships ("Microsoft Basic Render Driver") can end the process with an access violation when several threads drive it at once. On such an adapter oxfuse makes devices, compiles pipelines, submits and waits one thread at a time, through one lock for the whole process. Other Direct3D or wgpu work in the same process stays outside that lock, so a program that has some can still hit the crash.
+
 ## How to add a row
 
 Build with the feature and run the report:

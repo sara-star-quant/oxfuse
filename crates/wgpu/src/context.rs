@@ -17,6 +17,18 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Microsoft's software renderer, as Windows ships it, can end the process with
+/// an access violation when threads drive it at the same time: its shader
+/// converter keeps process-wide state, and its executor races on submit. Making
+/// devices, compiling pipelines, submitting and waiting one thread at a time
+/// stopped that in testing.
+static SOFTWARE_DX12: Mutex<()> = Mutex::new(());
+
+/// Whether an adapter is that renderer. Real GPUs take no lock.
+fn needs_serial(backend: wgpu::Backend, device_type: wgpu::DeviceType) -> bool {
+    backend == wgpu::Backend::Dx12 && device_type == wgpu::DeviceType::Cpu
+}
+
 /// The longest wait a context accepts. `Duration::MAX` is the natural way to say
 /// "no timeout", but a deadline is `Instant::now() + timeout`, which panics on
 /// overflow, so anything longer is treated as one year.
@@ -47,6 +59,8 @@ pub struct Context {
     device: wgpu::Device,
     queue: wgpu::Queue,
     info: wgpu::AdapterInfo,
+    /// Submit and wait under `SOFTWARE_DX12`.
+    serial: bool,
     limits: wgpu::Limits,
     errors: Arc<Mutex<Vec<String>>>,
     /// Compiled pipelines by shader source. The source is a function of the
@@ -83,6 +97,10 @@ impl Context {
                 ..wgpu::Limits::downlevel_defaults()
             },
         };
+        // wgpu compiles a small compute pipeline of its own when it makes a device.
+        let adapter_info = adapter.get_info();
+        let _one = needs_serial(adapter_info.backend, adapter_info.device_type)
+            .then(|| lock(&SOFTWARE_DX12));
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             required_limits: limits.clone(),
             ..Default::default()
@@ -100,17 +118,38 @@ impl Context {
         device.set_device_lost_callback(move |reason, message| {
             *lock(&state) = Some(format!("device lost ({reason:?}): {message}"));
         });
+        drop(_one);
+        let info = adapter_info;
         Ok(Context {
+            serial: needs_serial(info.backend, info.device_type),
             lost,
             timeout: POLL_TIMEOUT,
             device,
             queue,
-            info: adapter.get_info(),
+            info,
             limits,
             errors,
             pipelines: Mutex::new(HashMap::new()),
             compiled: AtomicUsize::new(0),
         })
+    }
+
+    /// The process-wide lock, for a context that needs one. Callbacks that run
+    /// inside `poll` must not take it.
+    fn serialized(&self) -> Option<MutexGuard<'static, ()>> {
+        self.serial.then(|| lock(&SOFTWARE_DX12))
+    }
+
+    /// Every submit of this crate goes through here.
+    pub(crate) fn submit(&self, commands: wgpu::CommandBuffer) -> wgpu::SubmissionIndex {
+        let _one = self.serialized();
+        self.queue.submit([commands])
+    }
+
+    /// Every poll of this crate goes through here.
+    pub(crate) fn poll(&self, kind: wgpu::PollType) -> Result<wgpu::PollStatus, wgpu::PollError> {
+        let _one = self.serialized();
+        self.device.poll(kind)
     }
 
     /// Replaces the default 30 second wait for the device in `wait_idle` and
@@ -164,7 +203,7 @@ impl Context {
             // A lost device shows up first as some other failure; the loss is
             // reported by the device-lost callback, which runs while polling.
             Err(e) => {
-                let _ = self.device.poll(wgpu::PollType::Poll);
+                let _ = self.poll(wgpu::PollType::Poll);
                 Err(self.ensure_alive().err().unwrap_or(e))
             }
         }
@@ -250,6 +289,7 @@ impl Context {
         if let Some(pipeline) = pipelines.get(&source) {
             return pipeline.clone();
         }
+        let _one = self.serialized();
         made.push(source.clone());
         self.compiled.fetch_add(1, Ordering::Relaxed);
         let module = self
@@ -292,7 +332,6 @@ impl Context {
     pub fn wait_idle(&self) -> Result<(), Error> {
         self.ensure_alive()?;
         let polled = self
-            .device
             .poll(wgpu::PollType::Wait {
                 submission_index: None,
                 timeout: Some(self.timeout),
@@ -382,6 +421,29 @@ mod tests {
             assert!(e.contains("device lost (test): gone"), "{e}");
             assert!(!e.contains("waiting for the device failed"), "{e}");
         }
+    }
+
+    #[test]
+    fn only_the_software_dx12_adapter_is_serialized() {
+        use wgpu::{Backend, DeviceType};
+        assert!(super::needs_serial(Backend::Dx12, DeviceType::Cpu));
+        assert!(!super::needs_serial(Backend::Dx12, DeviceType::DiscreteGpu));
+        assert!(!super::needs_serial(Backend::Vulkan, DeviceType::Cpu));
+    }
+
+    #[test]
+    fn a_serialized_context_holds_the_process_lock_and_still_waits() {
+        let Ok(mut context) = Context::new(LimitsProfile::Adapter) else {
+            return; // no adapter on this machine
+        };
+        context.serial = true;
+        let held = context.serialized();
+        assert!(held.is_some());
+        assert!(SOFTWARE_DX12.try_lock().is_err());
+        drop(held);
+        assert_eq!(context.wait_idle(), Ok(()));
+        context.serial = false;
+        assert!(context.serialized().is_none());
     }
 
     #[test]
