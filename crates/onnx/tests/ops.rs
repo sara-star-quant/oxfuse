@@ -223,6 +223,49 @@ fn clip_lowers_to_max_with_the_lower_bound_then_min_with_the_upper() {
 }
 
 #[test]
+fn the_last_step_of_a_clip_or_a_fold_carries_the_onnx_output_name() {
+    // A trace names values by their ONNX names, so the value a graph output
+    // reads must be called that, and only the steps before it get a suffix.
+    let clip = single(
+        "Clip",
+        vec![input("x", &[3])],
+        vec![init("lo", &[], &[0.0]), init("hi", &[], &[1.0])],
+        &["x", "lo", "hi"],
+    );
+    let g = load_ok(&clip);
+    let names: Vec<_> = g
+        .values()
+        .iter()
+        .filter_map(|v| v.name.as_deref())
+        .collect();
+    assert!(names.contains(&"y.min"), "{names:?}");
+    assert_eq!(g.value(g.outputs()[0]).name.as_deref(), Some("y"));
+    let fold = single(
+        "Max",
+        vec![input("a", &[2]), input("b", &[2]), input("c", &[2])],
+        vec![],
+        &["a", "b", "c"],
+    );
+    let g = load_ok(&fold);
+    let names: Vec<_> = g
+        .values()
+        .iter()
+        .filter_map(|v| v.name.as_deref())
+        .collect();
+    assert!(names.contains(&"y.fold1"), "{names:?}");
+    assert_eq!(g.value(g.outputs()[0]).name.as_deref(), Some("y"));
+    // One step: no suffix at all.
+    let one = single(
+        "Clip",
+        vec![input("x", &[3])],
+        vec![init("lo", &[], &[0.0])],
+        &["x", "lo"],
+    );
+    let g = load_ok(&one);
+    assert_eq!(g.value(g.outputs()[0]).name.as_deref(), Some("y"));
+}
+
+#[test]
 fn clip_takes_one_to_three_inputs_and_the_first_one_is_required() {
     // An empty name for the data input, with a bound present.
     let m = single(
