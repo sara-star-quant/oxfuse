@@ -481,7 +481,7 @@ impl WgpuExecutable {
     /// of the paired shape. All buffers are mapped before the single wait.
     fn read_staged(
         &self,
-        submission: wgpu::SubmissionIndex,
+        submission: Option<wgpu::SubmissionIndex>,
         staged: Vec<(wgpu::Buffer, Vec<usize>)>,
     ) -> Result<Vec<Tensor>, Error> {
         let (sender, receiver) = std::sync::mpsc::channel();
@@ -515,7 +515,7 @@ impl WgpuExecutable {
             }
             self.ctx
                 .poll(wgpu::PollType::Wait {
-                    submission_index: Some(submission.clone()),
+                    submission_index: submission.clone(),
                     timeout: Some(remaining),
                 })
                 .map_err(|e| backend_error(format!("waiting for the device failed: {e}")))?;
