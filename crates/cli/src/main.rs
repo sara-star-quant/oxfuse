@@ -15,7 +15,7 @@ enum Command {
     /// Validate a graph file and print its size
     Check {
         file: PathBuf,
-        /// Value for a named dimension of an ONNX model, as NAME=VALUE; repeatable
+        /// Value for a dimension of an ONNX model, as NAME=VALUE or INPUT:AXIS=VALUE; repeatable
         #[arg(long = "dim", value_parser = parse_dim)]
         dim: Vec<(String, usize)>,
     },
@@ -37,7 +37,7 @@ enum Command {
         /// Which backend executes the graph (reference and cpu print the same bytes)
         #[arg(long, value_enum, default_value_t = BackendArg::Cpu)]
         backend: BackendArg,
-        /// Value for a named dimension of an ONNX model, as NAME=VALUE; repeatable
+        /// Value for a dimension of an ONNX model, as NAME=VALUE or INPUT:AXIS=VALUE; repeatable
         #[arg(long = "dim", value_parser = parse_dim)]
         dim: Vec<(String, usize)>,
         /// Refuse a graph that needs more than this many multiply-adds
@@ -75,7 +75,7 @@ enum Command {
         /// JSON file mapping each graph input name to a point or a box (`lo` and `hi`)
         #[arg(long)]
         inputs: Option<PathBuf>,
-        /// Value for a named dimension of an ONNX model, as NAME=VALUE; repeatable
+        /// Value for a dimension of an ONNX model, as NAME=VALUE or INPUT:AXIS=VALUE; repeatable
         #[arg(long = "dim", value_parser = parse_dim)]
         dim: Vec<(String, usize)>,
         /// Intermediate values in the outputs format: each is also judged from the traced values before it
@@ -88,7 +88,7 @@ enum Command {
         /// JSON file mapping each graph input name to {"shape": [...], "values": [...]}
         #[arg(long)]
         inputs: Option<PathBuf>,
-        /// Value for a named dimension of an ONNX model, as NAME=VALUE; repeatable
+        /// Value for a dimension of an ONNX model, as NAME=VALUE or INPUT:AXIS=VALUE; repeatable
         #[arg(long = "dim", value_parser = parse_dim)]
         dim: Vec<(String, usize)>,
     },
@@ -99,7 +99,7 @@ enum Command {
         no_opt: bool,
         #[arg(long = "disable-pass")]
         disable_pass: Vec<String>,
-        /// Value for a named dimension of an ONNX model, as NAME=VALUE; repeatable
+        /// Value for a dimension of an ONNX model, as NAME=VALUE or INPUT:AXIS=VALUE; repeatable
         #[arg(long = "dim", value_parser = parse_dim)]
         dim: Vec<(String, usize)>,
     },

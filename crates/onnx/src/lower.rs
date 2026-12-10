@@ -152,6 +152,8 @@ impl Cx<'_> {
             "Transpose" => self.transpose(n, &mut attrs)?,
             "Identity" => self.identity(n)?,
             "Dropout" => self.dropout(n, &mut attrs)?,
+            "ai.onnx.ml::Scaler" => self.scaler(n, &mut attrs)?,
+            "ai.onnx.ml::LinearRegressor" => self.linear_regressor(n, &mut attrs)?,
             "Constant" => self.constant(n, &mut attrs)?,
             other => {
                 return Err(OnnxError::UnsupportedOp {
@@ -527,6 +529,122 @@ impl Cx<'_> {
         })
     }
 
+    fn weights(&mut self, name: &str, shape: Vec<usize>, data: Vec<f32>) -> Result<T, OnnxError> {
+        let data: Arc<[f32]> = data.into();
+        let id = self.b.constant_shared(name, shape.clone(), data.clone())?;
+        self.total = self.total.saturating_add(data.len());
+        Ok(T {
+            id,
+            shape,
+            data: Some(data),
+        })
+    }
+
+    /// ONNX-ML `Scaler`: `(X - offset) * scale`, each attribute one value or one per column.
+    fn scaler(&mut self, n: &Node, attrs: &mut Attrs) -> Result<(), OnnxError> {
+        let ([x_name], out) = self.arity::<1>(n)?;
+        let offset = attrs
+            .floats("offset")?
+            .ok_or_else(|| shape_err(n, "Scaler needs the `offset` attribute"))?;
+        let scale = attrs
+            .floats("scale")?
+            .ok_or_else(|| shape_err(n, "Scaler needs the `scale` attribute"))?;
+        let x = self.tensor(x_name, x_name)?;
+        let columns = match x.shape.as_slice() {
+            [.., c] if x.shape.len() <= 2 => *c,
+            _ => return Err(shape_err(n, "Scaler takes a rank 1 or 2 input")),
+        };
+        for (what, v) in [("offset", &offset), ("scale", &scale)] {
+            if v.len() != 1 && v.len() != columns {
+                return Err(shape_err(
+                    n,
+                    format!(
+                        "Scaler `{what}` has {} values, expected 1 or {columns}",
+                        v.len()
+                    ),
+                ));
+            }
+        }
+        let shape = x.shape.clone();
+        let offset = self.weights(&format!("{out}.offset"), vec![offset.len()], offset)?;
+        let scale = self.weights(&format!("{out}.scale"), vec![scale.len()], scale)?;
+        let centered = self.emit(
+            &format!("{out}.sub"),
+            Op::Sub,
+            &[&x, &offset],
+            shape.clone(),
+        )?;
+        let y = self.emit(out, Op::Mul, &[&centered, &scale], shape)?;
+        self.define(out, Val::Tensor(y));
+        Ok(())
+    }
+
+    /// ONNX-ML `LinearRegressor`: `X * W + intercepts` with `coefficients` laid out one row per
+    /// target. Only `post_transform` NONE, since the others change the values.
+    fn linear_regressor(&mut self, n: &Node, attrs: &mut Attrs) -> Result<(), OnnxError> {
+        let ([x_name], out) = self.arity::<1>(n)?;
+        let coefficients = attrs
+            .floats("coefficients")?
+            .ok_or_else(|| shape_err(n, "LinearRegressor needs the `coefficients` attribute"))?;
+        let intercepts = attrs.floats("intercepts")?;
+        let targets = attrs.int("targets")?.unwrap_or(1);
+        match attrs.string("post_transform")?.as_deref() {
+            None | Some("NONE") => {}
+            Some(other) => {
+                return Err(shape_err(
+                    n,
+                    format!("LinearRegressor post_transform `{other}` is not supported, only NONE"),
+                ));
+            }
+        }
+        let x = self.tensor(x_name, x_name)?;
+        let [rows, features] = x.shape.as_slice() else {
+            return Err(shape_err(n, "LinearRegressor takes a rank 2 input"));
+        };
+        let (rows, features) = (*rows, *features);
+        let targets = usize::try_from(targets)
+            .ok()
+            .filter(|t| *t >= 1 && t.checked_mul(features) == Some(coefficients.len()))
+            .ok_or_else(|| {
+                shape_err(
+                    n,
+                    format!(
+                        "LinearRegressor has {} coefficients for {features} features and targets = {targets}",
+                        coefficients.len()
+                    ),
+                )
+            })?;
+        if intercepts.as_ref().is_some_and(|b| b.len() != targets) {
+            return Err(shape_err(
+                n,
+                format!("LinearRegressor needs {targets} intercepts"),
+            ));
+        }
+        // coefficients[t * features + f] becomes w[f * targets + t]. Dimensions are at least 1,
+        // so `features` is never the zero that `chunks` rejects.
+        let per_target: Vec<&[f32]> = coefficients.chunks(features).collect();
+        let w: Vec<f32> = (0..features)
+            .flat_map(|f| per_target.iter().filter_map(move |row| row.get(f).copied()))
+            .collect();
+        let w = self.weights(&format!("{out}.coefficients"), vec![features, targets], w)?;
+        let shape = vec![rows, targets];
+        let y = match intercepts {
+            None => self.emit(out, Op::MatMul, &[&x, &w], shape)?,
+            Some(b) => {
+                let product = self.emit(
+                    &format!("{out}.matmul"),
+                    Op::MatMul,
+                    &[&x, &w],
+                    shape.clone(),
+                )?;
+                let b = self.weights(&format!("{out}.intercepts"), vec![targets], b)?;
+                self.emit(out, Op::Add, &[&product, &b], shape)?
+            }
+        };
+        self.define(out, Val::Tensor(y));
+        Ok(())
+    }
+
     fn transpose2(&mut self, n: &Node, name: &str, t: &T) -> Result<T, OnnxError> {
         let [rows, cols] = t.shape.as_slice() else {
             return Err(shape_err(n, "Gemm supports rank 2 only"));
@@ -755,6 +873,7 @@ impl<'a> Attrs<'a> {
         let has_value = match ty {
             attribute_type::INT => a.i.is_some(),
             attribute_type::FLOAT => a.f.is_some(),
+            attribute_type::STRING => a.s.is_some(),
             attribute_type::TENSOR => a.t.is_some(),
             attribute_type::INTS => a.r#type == ty || !a.ints.is_empty(),
             attribute_type::FLOATS => a.r#type == ty || !a.floats.is_empty(),
@@ -787,6 +906,13 @@ impl<'a> Attrs<'a> {
                 format!("attribute `{name}` is {v}, expected 0 or 1"),
             )),
         }
+    }
+
+    fn string(&mut self, name: &str) -> Result<Option<String>, OnnxError> {
+        Ok(self
+            .take(name, attribute_type::STRING)?
+            .and_then(|a| a.s.as_ref())
+            .map(|s| String::from_utf8_lossy(s).into_owned()))
     }
 
     fn ints(&mut self, name: &str) -> Result<Option<Vec<i64>>, OnnxError> {

@@ -7,11 +7,11 @@
     oxfuse check model.onnx
     oxfuse inspect model.onnx
 
-A model with a named dimension (`N`, `batch`) needs a value for it: `--dim N=1`. The flag repeats; naming a dimension twice is an error. Without the feature, an `.onnx` file fails with `E107`. A file of many tiny messages costs far more memory than its bytes (a 16 MiB file of empty nodes peaked at 1.2 GB), so the importer counts messages before decoding and refuses more than ten per `max_values` (`E314`).
+A model with a named dimension (`N`, `batch`) needs a value for it: `--dim N=1`. A dimension without a name (what scikit-learn exports for the batch) is set by input and axis: `--dim input:0=16`; the axis form also overrides a name. The flag repeats; naming a dimension twice is an error. Without the feature, an `.onnx` file fails with `E107`. A file of many tiny messages costs far more memory than its bytes (a 16 MiB file of empty nodes peaked at 1.2 GB), so the importer counts messages before decoding and refuses more than ten per `max_values` (`E314`).
 
 ## What is supported
 
-Default-domain opsets 13 through 21 only. Anything else fails with "re-export with opset 13 or newer". All tensors are float32; `int64` is accepted only as the shape operand of `Reshape`.
+Default-domain opsets 13 through 21 only (the ML domain has no version check; the two operators below have not changed in its versions 1 to 3). Anything else fails with "re-export with opset 13 or newer". All tensors are float32; `int64` is accepted only as the shape operand of `Reshape`.
 
 | ONNX op | Lowered to | Rules |
 |---|---|---|
@@ -22,6 +22,8 @@ Default-domain opsets 13 through 21 only. Anything else fails with "re-export wi
 | `Min`, `Max` | same op, folded pairwise from the left | two or more operands, broadcast together (one operand is an error); the fold is exact because both are associative and commutative bit for bit |
 | `Clip` | `Max` with `min`, then `Min` with `max` | opset 13 inputs only, the bounds are scalars; an omitted bound skips its step, so with neither the result is the input. With `min` above `max` every element becomes `max`, as in ONNX. A NaN stays NaN. Two corners differ between runtimes (checked 2026-11-15): with a bound omitted onnxruntime 1.31.0 clamps infinity to the largest float, while NumPy and the ONNX reference evaluator leave it alone, as we do; and `Clip(-0.0, 0.0, 1.0)` is `+0.0` in onnxruntime and here, `-0.0` in the reference evaluator |
 | `Gemm` | `MatMul`, then `Transpose`, `Mul`, `Add` as needed | `alpha`, `beta`, `transA`, `transB`, optional `C` (any shape that broadcasts to the output, constant or not; C is scaled by `beta` with a `Mul` node, never folded at import, so `oxfuse analyze` counts that rounding; `beta = 0` drops `C` as ONNX does, even a `C` full of infinity or NaN, and still checks its shape) |
+| `Scaler` (domain `ai.onnx.ml`) | `Sub`, then `Mul` | `offset` and `scale`, each one value or one per column; input of rank 1 or 2 |
+| `LinearRegressor` (domain `ai.onnx.ml`) | `MatMul`, then `Add` when there are `intercepts` | rank 2 input, `coefficients` of `targets` rows by one column per feature, `post_transform` `NONE` only. Other ML-domain operators fail naming their domain, for example `ai.onnx.ml::TreeEnsembleRegressor` |
 | `Reshape` | `Reshape` | the shape is an int64 initializer or `Constant`; `0` and `-1` are resolved at import; `allowzero=1` with a literal `0` is an error, the IR has no zero-size tensors |
 | `Flatten` | `Reshape` | `axis` in `[-rank, rank]` |
 | `Transpose` | `Transpose` | default `perm` reverses the axes |

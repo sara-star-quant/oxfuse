@@ -1,0 +1,39 @@
+{
+ "dims": {},
+ "inputs": [
+  {
+   "data": [
+    1.25,
+    -1.5,
+    0.5,
+    -1.75,
+    1.5,
+    0.5
+   ],
+   "name": "x",
+   "shape": [
+    2,
+    3
+   ]
+  }
+ ],
+ "name": "linear_regressor_scalar_scaler",
+ "opset": 13,
+ "outputs": [
+  {
+   "data": [
+    -7.875,
+    4.125
+   ],
+   "name": "y",
+   "shape": [
+    2,
+    1
+   ]
+  }
+ ],
+ "tolerance": {
+  "abs": 0.0,
+  "rel": 0.0
+ }
+}

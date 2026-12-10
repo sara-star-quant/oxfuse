@@ -4,6 +4,9 @@ All notable changes. The format follows Keep a Changelog; versions follow Semant
 
 ## Unreleased
 
+- ONNX import reads the ML-domain `Scaler` and `LinearRegressor`, so a scikit-learn pipeline of a scaler and a linear model loads and can be checked with `conform`.
+- `--dim INPUT:AXIS=N` sets a dimension that has no name in the model.
+
 - `scripts/ort_trace.py` writes the outputs and the trace of an ONNX model run in onnxruntime, and `scripts/conform_vs_ort.py` measures `conform` against it; CI runs it on native x86_64 and arm64 runners.
 
 - `oxfuse conform --trace FILE` judges intermediate values step by step: each traced value is checked from the traced values before it, so a wrong layer is outside at its own step and the report ends with `first outside step: NAME (OP)`. The library function `oxfuse::conform` takes the trace path as a new last argument.

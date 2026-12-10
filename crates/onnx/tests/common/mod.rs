@@ -68,6 +68,32 @@ pub fn with_float(mut n: NodeProto, name: &str, v: f32) -> NodeProto {
     n
 }
 
+pub fn with_floats(mut n: NodeProto, name: &str, v: &[f32]) -> NodeProto {
+    n.attribute.push(AttributeProto {
+        name: name.into(),
+        floats: v.to_vec(),
+        r#type: attribute_type::FLOATS,
+        ..AttributeProto::default()
+    });
+    n
+}
+
+pub fn with_string(mut n: NodeProto, name: &str, v: &str) -> NodeProto {
+    n.attribute.push(AttributeProto {
+        name: name.into(),
+        s: Some(v.as_bytes().to_vec()),
+        r#type: attribute_type::STRING,
+        ..AttributeProto::default()
+    });
+    n
+}
+
+/// The node in the ONNX-ML domain.
+pub fn ml(mut n: NodeProto) -> NodeProto {
+    n.domain = "ai.onnx.ml".into();
+    n
+}
+
 pub fn with_ints(mut n: NodeProto, name: &str, v: &[i64]) -> NodeProto {
     n.attribute.push(AttributeProto {
         name: name.into(),
