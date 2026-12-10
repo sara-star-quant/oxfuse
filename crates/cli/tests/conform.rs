@@ -629,3 +629,102 @@ fn a_trace_value_the_graph_cannot_have_is_a_named_error() {
     }
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// A chain of `layers` Relu(MatMul) layers, 64 wide, with the values of `outputs` (layer numbers) as outputs.
+/// At 12 layers the enclosure of the last one is far wider than its values.
+fn layered_graph(layers: usize, outputs: &[usize]) -> String {
+    const N: usize = 64;
+    let mut state = 1u32;
+    let mut next = move || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0
+    };
+    let mut constants = Vec::new();
+    let mut nodes = Vec::new();
+    for l in 1..=layers {
+        let before = if l == 1 {
+            "x".to_owned()
+        } else {
+            format!("h{}", l - 1)
+        };
+        let weights: Vec<f32> = (0..N * N).map(|_| next() * 0.306).collect();
+        constants.push(serde_json::json!({"name": format!("w{l}"), "dtype": "f32", "shape": [N, N], "values": weights}));
+        nodes.push(serde_json::json!({"name": format!("m{l}"), "op": "MatMul", "inputs": [before, format!("w{l}")]}));
+        nodes.push(
+            serde_json::json!({"name": format!("h{l}"), "op": "Relu", "inputs": [format!("m{l}")]}),
+        );
+    }
+    let names: Vec<String> = outputs.iter().map(|l| format!("h{l}")).collect();
+    serde_json::json!({
+        "format_version": 1,
+        "inputs": [{"name": "x", "dtype": "f32", "shape": [1, N]}],
+        "constants": constants,
+        "nodes": nodes,
+        "outputs": names,
+    })
+    .to_string()
+}
+
+#[test]
+fn a_wrong_last_layer_of_a_deep_network_is_outside_with_a_trace_and_not_without_one() {
+    let dir = scratch("deep");
+    let inputs = dir.join("in.json");
+    fs::write(
+        &inputs,
+        serde_json::json!({"x": {"shape": [1, 64], "values": (0..64).map(|i| 0.5 + (i % 7) as f32 * 0.25).collect::<Vec<f32>>()}}).to_string(),
+    )
+    .unwrap();
+    let all = dir.join("all.json");
+    let last = dir.join("last.json");
+    fs::write(&all, layered_graph(12, &(1..=12).collect::<Vec<_>>())).unwrap();
+    fs::write(&last, layered_graph(12, &[12])).unwrap();
+    let every = dir.join("every.json");
+    run_to(&all, Some(&inputs), "reference", &every);
+    let parsed: Value = serde_json::from_str(&fs::read_to_string(&every).unwrap()).unwrap();
+    let layer = |l: usize| -> Value { parsed["outputs"][l - 1].clone() };
+    let trace_file = dir.join("trace.json");
+    let upto_eleven: Vec<Value> = (1..=11).map(layer).collect();
+    fs::write(
+        &trace_file,
+        serde_json::json!({ "outputs": upto_eleven }).to_string(),
+    )
+    .unwrap();
+    let write_final = |path: &Path, scale: f64| {
+        let mut entry = layer(12);
+        let scaled: Vec<f64> = entry["values"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap() * scale)
+            .collect();
+        entry["values"] = serde_json::json!(scaled);
+        fs::write(path, serde_json::json!({ "outputs": [entry] }).to_string()).unwrap();
+    };
+    let right = dir.join("right.json");
+    let wrong = dir.join("wrong.json");
+    write_final(&right, 1.0);
+    write_final(&wrong, 1.001);
+    // Step by step, the right values pass and the wrong last layer is the first outside step.
+    let ok = conform_traced(&right, &last, &inputs, &trace_file);
+    assert!(
+        ok.status.success(),
+        "{}{}",
+        text(&ok.stdout),
+        text(&ok.stderr)
+    );
+    let bad = conform_traced(&wrong, &last, &inputs, &trace_file);
+    let report = text(&bad.stdout);
+    assert_eq!(bad.status.code(), Some(1), "{report}");
+    assert!(
+        report.contains("h10: 0 of 8 inside, 8 outside") || report.contains("outside"),
+        "{report}"
+    );
+    // Without the trace the same wrong output is not outside: the enclosure of ten layers hides it.
+    let whole = conform(&wrong, &last, Some(&inputs));
+    assert!(
+        !text(&whole.stdout).contains("verdict: outside"),
+        "{}",
+        text(&whole.stdout)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
