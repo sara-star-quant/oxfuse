@@ -4,15 +4,14 @@ All notable changes. The format follows Keep a Changelog; versions follow Semant
 
 ## Unreleased
 
+## 0.10.0 - 2026-12-10
+
 - ONNX import reads the ML-domain `Scaler` and `LinearRegressor`, so a scikit-learn pipeline of a scaler and a linear model loads and can be checked with `conform`.
 - `--dim INPUT:AXIS=N` sets a dimension that has no name in the model.
 - The GPU backend moves to wgpu and naga 31.
 - `scripts/ort_trace.py` writes the outputs and the trace of an ONNX model run in onnxruntime, and `scripts/conform_vs_ort.py` measures `conform` against it; CI runs it on native x86_64 and arm64 runners.
-
 - `oxfuse conform --trace FILE` judges intermediate values step by step: each traced value is checked from the traced values before it, so a wrong layer is outside at its own step and the report ends with `first outside step: NAME (OP)`. The library function `oxfuse::conform` takes the trace path as a new last argument.
-
 - The value a `Min`, `Max` or `Clip` node produces now carries its ONNX output name in graph dumps. Before, it ended in `.max` or `.fold` plus a number.
-
 - `oxfuse-wgpu` on a software DX12 adapter (Windows without a GPU) now makes devices, compiles pipelines, submits and waits one thread at a time. The renderer Windows ships could end the process with an access violation when threads drove it at once. Real GPUs are unaffected.
 
 ## 0.9.1 - 2026-12-07
