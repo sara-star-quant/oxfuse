@@ -141,7 +141,7 @@ impl Context {
     }
 
     /// Every submit of this crate goes through here.
-    pub(crate) fn submit(&self, commands: wgpu::CommandBuffer) -> wgpu::SubmissionIndex {
+    pub(crate) fn submit(&self, commands: wgpu::CommandBuffer) -> Option<wgpu::SubmissionIndex> {
         let _one = self.serialized();
         self.queue.submit([commands])
     }

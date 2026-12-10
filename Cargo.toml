@@ -27,7 +27,7 @@ thiserror = "2.0.21"
 sha2 = "0.11.1"
 insta = { version = "1.49.0", features = ["glob"] }
 proptest = "1.12.0"
-wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "metal", "vulkan", "dx12", "wgsl"] }
+wgpu = { version = "31.0.1", default-features = false, features = ["std", "metal", "vulkan", "dx12", "wgsl"] }
 pollster = "1.0.1"
 oxfuse-wgpu = { path = "crates/wgpu", version = "0.9.1" }
 oxfuse-onnx = { path = "crates/onnx", version = "0.9.1" }
