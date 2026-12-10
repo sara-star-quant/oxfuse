@@ -59,6 +59,18 @@ The enclosure of a deep network is wide, so a wrong layer early on can hide insi
 
 Steps print in execution order and the last line names the first one that is outside. A traced name that is not a value of the graph, is a graph input or is a constant is an error (`E115`), as is a different shape. An empty trace file gives the report of no trace. A value an ONNX model aliases (`Identity`, `Dropout`) has no step of its own, so name its source. A step judged from an observed value only says that step is explained by the reference arithmetic; it does not say the earlier values were right.
 
+## Measured against onnxruntime
+
+`scripts/conform_vs_ort.py` builds seeded networks (64 wide, depth 2 to 12), runs them in onnxruntime 1.31.0 with graph optimizations off (`scripts/ort_trace.py` writes the outputs and the trace), and runs `conform` with and without `--trace`. CI runs it on a native x86_64 and a native arm64 runner and prints the CPU model. Gates: an unmodified network is never outside, and a layer whose weights are rounded to float16 is outside step by step at depth 8 with the first outside step on that layer. On an Apple M1 Pro (2026-12-10, 10 seeds per row):
+
+| Network | Whole graph | Step by step |
+|---|---|---|
+| unmodified, depth 2, 4, 8, 12 | 0 outside | 0 outside |
+| float16 layer, depth 2 and 4 | 100% outside | 100% outside, first step right |
+| float16 layer, depth 8 and 12 | 0% outside | 100% outside, first step right |
+
+At depth 8 and 12 the enclosure of the whole network is too wide to see a float16 layer; one traced layer at a time is not. `Sigmoid` networks are reported, not gated: onnxruntime's `exp` is not ours, so every traced step is outside (10 of 10 at depth 4) while the whole-graph check, whose enclosure is wide, shows none. A float16 layer is one kind of fault; this does not measure how often other faults are found.
+
 ## What outside means, and does not
 
 The enclosure is the range of the reference arithmetic of this graph: the operator order, the fused multiply-add chain of every `MatMul`, the own `exp`. Outside means the value is not explained by that model. A runtime that sums in another order has its own rounding error, so it can be outside and still be accurate; a wider box gives a wider enclosure. Outside is evidence that the outputs do not follow the reference contract, not a measurement of how wrong they are. Inside means the value lies in the enclosure, not that it came from an input in the box.
