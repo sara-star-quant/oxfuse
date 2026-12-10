@@ -27,6 +27,7 @@ OUT = ROOT / "crates" / "onnx" / "tests" / "fixtures"
 LOOSE = {"abs": 1e-6, "rel": 1e-6}
 EXACT = {"abs": 0.0, "rel": 0.0}
 OPSET = 13
+ML_OPSET = 3
 IR_VERSION = 9
 
 
@@ -48,7 +49,7 @@ def const(name, arr):
 
 
 class Fixture:
-    def __init__(self, name, nodes, inputs, outputs, inits, feeds, dims=None, sigmoid=False):
+    def __init__(self, name, nodes, inputs, outputs, inits, feeds, dims=None, sigmoid=False, shapes=None):
         self.name = name
         self.dims = dims or {}
         self.sigmoid = sigmoid
@@ -57,17 +58,18 @@ class Fixture:
             graph = helper.make_graph(
                 nodes, name, inputs, output_infos, initializer=inits
             )
-            return helper.make_model(
-                graph,
-                opset_imports=[helper.make_opsetid("", OPSET)],
-                ir_version=IR_VERSION,
-            )
+            opsets = [helper.make_opsetid("", OPSET)]
+            if any(n.domain == "ai.onnx.ml" for n in nodes):
+                opsets.append(helper.make_opsetid("ai.onnx.ml", ML_OPSET))
+            return helper.make_model(graph, opset_imports=opsets, ir_version=IR_VERSION)
 
         # Graph outputs carry a type and shape; take them from shape inference.
         inferred = onnx.shape_inference.infer_shapes(
             make([helper.make_empty_tensor_value_info(o) for o in outputs]))
         known = {vi.name: vi for vi in [*inferred.graph.value_info, *inputs]}
-        self.model = make([known[o] for o in outputs])
+        # Shape inference does not reach the ML-domain operators: those fixtures give the shapes.
+        shapes = shapes or {}
+        self.model = make([info(o, shapes[o]) if o in shapes else known[o] for o in outputs])
         onnx.checker.check_model(self.model)
         self.outputs = outputs
 
@@ -221,6 +223,36 @@ def fixtures():
         [const("w", dyadic(rs, (3, 2)))],
         {"x": dyadic(rs, (5, 3))},
         dims={"N": 5},
+    ))
+
+    # What skl2onnx writes for make_pipeline(StandardScaler(), LinearRegression()): an ML-domain
+    # Scaler and LinearRegressor on an input whose batch dimension has no name.
+    rs = np.random.RandomState(26)
+    out.append(Fixture(
+        "sklearn_scaler_linear_regressor",
+        [
+            helper.make_node("Scaler", ["x"], ["s"], domain="ai.onnx.ml",
+                             offset=[0.5, -0.25, 1.0], scale=[0.5, 2.0, 0.25]),
+            helper.make_node("LinearRegressor", ["s"], ["y"], domain="ai.onnx.ml",
+                             coefficients=[float(v) for v in dyadic(rs, (6,))],
+                             intercepts=[0.75, -1.25], targets=2, post_transform="NONE"),
+        ],
+        [info("x", [None, 3])], ["y"], [],
+        {"x": dyadic(rs, (4, 3))},
+        dims={"x:0": 4}, shapes={"y": [4, 2]},
+    ))
+
+    rs = np.random.RandomState(27)
+    out.append(Fixture(
+        "linear_regressor_scalar_scaler",
+        [
+            helper.make_node("Scaler", ["x"], ["s"], domain="ai.onnx.ml", offset=[0.25], scale=[2.0]),
+            helper.make_node("LinearRegressor", ["s"], ["y"], domain="ai.onnx.ml",
+                             coefficients=[float(v) for v in dyadic(rs, (3,))], intercepts=[-0.5]),
+        ],
+        [info("x", [2, 3])], ["y"], [],
+        {"x": dyadic(rs, (2, 3))},
+        shapes={"y": [2, 1]},
     ))
 
     rs = np.random.RandomState(25)

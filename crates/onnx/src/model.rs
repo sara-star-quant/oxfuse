@@ -97,12 +97,18 @@ pub fn check_model(m: ModelProto, opts: &ImportOptions) -> Result<Model, OnnxErr
     let mut nodes = Vec::with_capacity(g.node.len());
     for (index, n) in g.node.iter().enumerate() {
         let label = node_label(n, index);
-        if !n.domain.is_empty() && n.domain != "ai.onnx" {
-            return Err(OnnxError::Domain {
-                node: label,
-                domain: n.domain.clone(),
-            });
-        }
+        // The two scikit-learn operators live in the ML domain; the prefix keeps them
+        // apart from any default-domain operator of the same name.
+        let op = match n.domain.as_str() {
+            "" | "ai.onnx" => n.op_type.clone(),
+            "ai.onnx.ml" => format!("ai.onnx.ml::{}", n.op_type),
+            _ => {
+                return Err(OnnxError::Domain {
+                    node: label,
+                    domain: n.domain.clone(),
+                });
+            }
+        };
         if n.output.is_empty() {
             return Err(structure(format!("node `{label}` has no outputs")));
         }
@@ -129,7 +135,7 @@ pub fn check_model(m: ModelProto, opts: &ImportOptions) -> Result<Model, OnnxErr
         }
         nodes.push(Node {
             label,
-            op: n.op_type.clone(),
+            op,
             inputs: n.input.clone(),
             outputs,
             attrs: n.attribute.clone(),
@@ -252,19 +258,26 @@ fn read_input_shape(
         .ok_or_else(|| structure(format!("input `{name}` has no shape")))?;
     let mut dims = Vec::with_capacity(shape.dim.len());
     for (axis, d) in shape.dim.iter().enumerate() {
+        // `--dim INPUT:AXIS=N` sets one axis of one input, named or not.
+        let by_axis = format!("{name}:{axis}");
         let value = match &d.value {
             Some(Value::DimValue(v)) => *v,
             Some(Value::DimParam(p)) if !p.is_empty() => {
                 let bound = opts
                     .dims
-                    .get(p)
+                    .get(&by_axis)
+                    .or_else(|| opts.dims.get(p))
                     .ok_or_else(|| OnnxError::DimUnbound { name: p.clone() })?;
                 i64::try_from(*bound).map_err(|_| structure(format!("--dim {p} is too large")))?
             }
             _ => {
-                return Err(structure(format!(
-                    "input `{name}` dimension {axis} is unknown; give it a name in the model and pass --dim"
-                )));
+                let bound = opts.dims.get(&by_axis).ok_or_else(|| {
+                    structure(format!(
+                        "input `{name}` dimension {axis} is unknown; pass --dim {by_axis}=N"
+                    ))
+                })?;
+                i64::try_from(*bound)
+                    .map_err(|_| structure(format!("--dim {by_axis} is too large")))?
             }
         };
         if value < 1 {

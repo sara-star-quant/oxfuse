@@ -69,7 +69,13 @@ Steps print in execution order and the last line names the first one that is out
 | float16 layer, depth 2 and 4 | 100% outside | 100% outside, first step right |
 | float16 layer, depth 8 and 12 | 0% outside | 100% outside, first step right |
 
-At depth 8 and 12 the enclosure of the whole network is too wide to see a float16 layer; one traced layer at a time is not. `Sigmoid` networks are reported, not gated: onnxruntime's `exp` is not ours, so every traced step is outside (10 of 10 at depth 4) while the whole-graph check, whose enclosure is wide, shows none. A float16 layer is one kind of fault; this does not measure how often other faults are found.
+At depth 8 and 12 the enclosure of the whole network is too wide to see a float16 layer; one traced layer at a time is not. `Sigmoid` networks are reported, not gated: onnxruntime's `exp` is not ours, so every traced step is outside (10 of 10 at depth 4) while the whole-graph check, whose enclosure is wide, shows none. On the CI runners the same script gave the same rows on x86_64 and on arm64; each run prints its CPU model in the job log.
+
+A scikit-learn pipeline works the same way. `make_pipeline(StandardScaler(), LinearRegression())` exported with skl2onnx 1.20.0 (opset 13, ML opset 3) and run in onnxruntime 1.31.0 on 16 rows is inside (16 of 16, reach over value at most 2.7e-7), and the same output with one value scaled by 1.0001 is outside:
+
+    oxfuse conform out.json --graph model.onnx --inputs in.json --dim input:0=16 --trace trace.json
+
+A float16 layer is one kind of fault; this does not measure how often other faults are found.
 
 ## What outside means, and does not
 
