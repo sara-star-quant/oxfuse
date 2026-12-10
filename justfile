@@ -43,6 +43,11 @@ onnx-check:
     .venv-onnx/bin/python -I scripts/test_gen_onnx_fixtures.py
     .venv-onnx/bin/python -I scripts/gen_onnx_fixtures.py --check
 
+# Check `oxfuse conform` against onnxruntime on seeded networks (gates and a report). Needs the onnx virtualenv.
+conform-ort:
+    cargo build --release -p oxfuse --features onnx --locked
+    .venv-onnx/bin/python -I scripts/conform_vs_ort.py --oxfuse target/release/oxfuse
+
 # Build the golden corpus archive for a release: graphs plus the exact bits (docs/golden-corpus.md).
 golden:
     GOLDEN_OUT="$PWD/target/golden" cargo test -p oxfuse --test golden --locked -- --ignored write_corpus

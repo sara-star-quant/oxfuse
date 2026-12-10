@@ -196,12 +196,39 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
 
+  # `oxfuse conform` against onnxruntime on seeded MatMul/Relu networks, on a native x86_64 and a
+  # native arm64 runner (scripts/conform_vs_ort.py): the gates are in that script, the rest is a
+  # measurement. The CPU model goes in the log because summation order is what differs.
+  conform-ort:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: python3 -m pip install -r scripts/requirements-onnx.txt
+      - name: CPU
+        run: lscpu | grep -E "Model name|Architecture|Flags" | cut -c1-200
+      - run: cargo build --release -p oxfuse --features onnx --locked
+      - name: conform against onnxruntime
+        run: |
+          set -o pipefail
+          python3 -I scripts/conform_vs_ort.py --oxfuse target/release/oxfuse | tee -a "$GITHUB_STEP_SUMMARY"
+
   # One stable name for the branch ruleset to require. Skipped jobs (a docs-only
   # change skips the build matrix) count as success. Anything else does not: a job
   # that never got a runner reports "abandoned", which must not pass as green.
   required:
     if: always()
-    needs: [changes, docs, scripts, dco, test, standalone, msrv, gpu, deny]
+    needs: [changes, docs, scripts, dco, test, standalone, msrv, gpu, deny, conform-ort]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped
