@@ -122,6 +122,26 @@ fn generated() -> Vec<Case> {
         inputs: Some(inputs_text("x", &[n], &sweep)),
         oracle: Value::Null,
     });
+    // Softmax along the last and the first axis of a matrix whose rows cross a
+    // lane width (33 = 2 * 16 + 1), with values wide enough to underflow the exponentials.
+    for (name, shape, axis) in [
+        ("softmax_axis_last", [8, 33], 1),
+        ("softmax_axis_first", [33, 8], 0),
+    ] {
+        let mut next = lcg(11 + axis as u64);
+        let values: Vec<f32> = (0..shape[0] * shape[1]).map(|_| next() * 90.0).collect();
+        cases.push(Case {
+            name: name.into(),
+            graph: graph_text(
+                &[("x", shape.to_vec())],
+                json!([]),
+                json!([{ "name": "y", "op": "Softmax", "inputs": ["x"], "attrs": { "axis": axis } }]),
+                &["y"],
+            ),
+            inputs: Some(inputs_text("x", &shape, &values)),
+            oracle: Value::Null,
+        });
+    }
     // MatMul at row counts around the register block and the thread split.
     let (k, cols) = (300, 118);
     let mut next = lcg(7);
@@ -153,6 +173,7 @@ fn all_cases() -> Vec<Case> {
         "relu",
         "reshape",
         "sigmoid",
+        "softmax",
         "tiny_mlp",
         "transpose",
     ] {

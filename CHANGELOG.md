@@ -4,6 +4,8 @@ All notable changes. The format follows Keep a Changelog; versions follow Semant
 
 ## Unreleased
 
+- `Softmax` joins the operator set (ONNX opset 13 semantics, any axis). Each row is `exp(x - max) / sum` with the project's own `exp` and the sum in ascending index order, so the reference and the CPU backend agree bit for bit and a row never depends on the other rows. `analyze` and box analysis bound it. The GPU backend refuses a graph that contains it.
+
 ## 0.10.0 - 2026-12-10
 
 - ONNX import reads the ML-domain `Scaler` and `LinearRegressor`, so a scikit-learn pipeline of a scaler and a linear model loads and can be checked with `conform`.

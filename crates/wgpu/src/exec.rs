@@ -321,6 +321,11 @@ impl WgpuExecutable {
                         groups: (grid.x_count, grid.y_count),
                     })
                 }
+                Op::Softmax { .. } => {
+                    return Err(backend_error(
+                        "Softmax is not supported on the GPU backend: it needs a kernel with a defined order of summation",
+                    ));
+                }
                 Op::Transpose { perm } if perm.len() > MAX_PERMUTE_RANK => {
                     return Err(backend_error(format!(
                         "a transpose of rank {} is not supported, the kernels handle rank {MAX_PERMUTE_RANK} at most",

@@ -15,6 +15,7 @@ A `Graph` is a list of values in definition order. A value is an input, a consta
 |---|---|---|---|
 | `Relu` | 1 | none | same as the input |
 | `Sigmoid` | 1 | none | same as the input |
+| `Softmax` | 1 | `axis` | same as the input; `axis` is a non-negative dimension index below the rank, so a scalar has none |
 | `Add` | 2 | none | NumPy broadcasting of the two shapes: align the trailing dimensions; each pair of sizes must be equal or one of them 1 (a rank 0 operand is a scalar); the result takes the larger size in each position |
 | `Mul` | 2 | none | as `Add` |
 | `Sub` | 2 | none | as `Add`; the first operand minus the second |

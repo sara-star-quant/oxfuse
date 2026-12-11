@@ -72,6 +72,59 @@ fn a_large_sigmoid_returns_the_reference_bits() {
     }
 }
 
+/// Softmax on every axis of a matrix, for every row length that crosses a lane
+/// width (16) and with special values in the rows.
+#[test]
+fn softmax_returns_the_reference_bits_for_every_axis_and_length() {
+    use oxfuse_core::{GraphBuilder, Op};
+    use oxfuse_runtime::Tensor;
+    const SPECIAL: [f32; 6] = [
+        f32::NAN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        -0.0,
+        0.0,
+        -104.0,
+    ];
+    for n in 1..=40usize {
+        for axis in 0..2usize {
+            let shape = vec![3, n];
+            let data: Vec<f32> = (0..3 * n)
+                .map(|i| match i % 13 {
+                    0 => SPECIAL[(i / 13) % SPECIAL.len()],
+                    _ => (i as f32 * 0.91).sin() * 12.0,
+                })
+                .collect();
+            let mut b = GraphBuilder::new(Limits::default());
+            let x = b.input("x", shape.clone()).unwrap();
+            let y = b.node("y", Op::Softmax { axis }, &[x]).unwrap();
+            let graph = b.finish(&[y]).unwrap();
+            let inputs = [Tensor::new(shape, data).unwrap()];
+            let reference = ReferenceBackend
+                .compile(&graph)
+                .unwrap()
+                .run(&inputs)
+                .unwrap();
+            let cpu = CpuBackend.compile(&graph).unwrap().run(&inputs).unwrap();
+            assert_eq!(bits(&reference), bits(&cpu), "n {n} axis {axis}");
+            let optimized = default_pipeline(Limits::default(), Arc::new(ReferenceEvaluator))
+                .run(&graph)
+                .unwrap()
+                .graph;
+            let again = CpuBackend
+                .compile(&optimized)
+                .unwrap()
+                .run(&inputs)
+                .unwrap();
+            assert_eq!(
+                bits(&reference),
+                bits(&again),
+                "optimized, n {n} axis {axis}"
+            );
+        }
+    }
+}
+
 /// Buffer reuse must never change a result. Each graph shares operands,
 /// reuses a buffer in a chain, lists an intermediate as an output, or feeds
 /// a scalar into an in-place op, in both operand orders.

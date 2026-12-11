@@ -1,0 +1,6 @@
+---
+source: crates/cli/tests/invalid_graphs.rs
+expression: "String::from_utf8_lossy(&output.stderr).trim_end()"
+input_file: tests/invalid/softmax_axis_out_of_range.json
+---
+error[E017]: node `y`: Softmax: axis 2 is not a dimension of the rank 2 input [2, 3] (at nodes[0])

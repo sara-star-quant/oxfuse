@@ -63,6 +63,8 @@ pub struct Attrs {
     /// instead of as an opaque parse error.
     pub shape: Option<Vec<i64>>,
     pub perm: Option<Vec<i64>>,
+    /// The axis of a `Softmax`. Signed so a negative value reaches the loader, which names it.
+    pub axis: Option<i64>,
 }
 
 /// One tensor in an inputs file (keyed by input name).

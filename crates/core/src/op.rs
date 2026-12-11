@@ -5,6 +5,10 @@
 pub enum Op {
     Relu,
     Sigmoid,
+    /// `exp(x - max) / sum` along `axis`, row by row: see `docs/semantics.md`.
+    Softmax {
+        axis: usize,
+    },
     Add,
     Mul,
     Sub,
@@ -13,16 +17,21 @@ pub enum Op {
     Min,
     Max,
     MatMul,
-    Reshape { shape: Vec<usize> },
-    Transpose { perm: Vec<usize> },
+    Reshape {
+        shape: Vec<usize>,
+    },
+    Transpose {
+        perm: Vec<usize>,
+    },
 }
 
 impl Op {
     /// Every op name the loader accepts, in declaration order. The unit test
     /// below fails when a variant is added without updating this list.
-    pub const ALL_NAMES: [&'static str; 12] = [
+    pub const ALL_NAMES: [&'static str; 13] = [
         "Relu",
         "Sigmoid",
+        "Softmax",
         "Add",
         "Mul",
         "Sub",
@@ -39,6 +48,7 @@ impl Op {
         match self {
             Op::Relu => "Relu",
             Op::Sigmoid => "Sigmoid",
+            Op::Softmax { .. } => "Softmax",
             Op::Add => "Add",
             Op::Mul => "Mul",
             Op::Sub => "Sub",
@@ -54,7 +64,12 @@ impl Op {
 
     pub fn arity(&self) -> usize {
         match self {
-            Op::Relu | Op::Sigmoid | Op::Neg | Op::Reshape { .. } | Op::Transpose { .. } => 1,
+            Op::Relu
+            | Op::Sigmoid
+            | Op::Softmax { .. }
+            | Op::Neg
+            | Op::Reshape { .. }
+            | Op::Transpose { .. } => 1,
             Op::Add | Op::Mul | Op::Sub | Op::Div | Op::Min | Op::Max | Op::MatMul => 2,
         }
     }
@@ -68,6 +83,7 @@ mod tests {
         vec![
             Op::Relu,
             Op::Sigmoid,
+            Op::Softmax { axis: 0 },
             Op::Add,
             Op::Mul,
             Op::Sub,
@@ -87,6 +103,7 @@ mod tests {
         match op {
             Op::Relu
             | Op::Sigmoid
+            | Op::Softmax { .. }
             | Op::Add
             | Op::Mul
             | Op::Sub

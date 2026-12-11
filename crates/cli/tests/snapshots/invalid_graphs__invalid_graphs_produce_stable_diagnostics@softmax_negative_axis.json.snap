@@ -1,0 +1,6 @@
+---
+source: crates/cli/tests/invalid_graphs.rs
+expression: "String::from_utf8_lossy(&output.stderr).trim_end()"
+input_file: tests/invalid/softmax_negative_axis.json
+---
+error[E020]: node `y`: Softmax attribute `axis`: -1 is not a non-negative integer (at nodes[0].attrs.axis)

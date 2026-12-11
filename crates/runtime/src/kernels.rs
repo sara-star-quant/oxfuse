@@ -12,6 +12,7 @@ pub(crate) fn apply(op: &Op, inputs: &[&[f32]], shapes: &[&[usize]]) -> Vec<f32>
     match op {
         Op::Relu => relu(inputs[0]),
         Op::Sigmoid => sigmoid(inputs[0]),
+        Op::Softmax { axis } => softmax(inputs[0], shapes[0], *axis),
         Op::Add => zip_broadcast(inputs, shapes, |x, y| x + y),
         Op::Mul => zip_broadcast(inputs, shapes, |x, y| x * y),
         Op::Sub => zip_broadcast(inputs, shapes, |x, y| x - y),
@@ -104,6 +105,47 @@ fn sigmoid_loop<S: Simd>(_simd: S, input: &[f32], out: &mut [f32]) {
     }
 }
 
+/// The positions of every row of `axis`, each in ascending index along the axis. The
+/// analysis uses the same layout as the kernel, so the two cannot disagree on
+/// which elements belong together.
+pub(crate) fn softmax_rows(shape: &[usize], axis: usize) -> Vec<Vec<usize>> {
+    let len = shape[axis];
+    let inner: usize = shape[axis + 1..].iter().product();
+    let outer: usize = shape[..axis].iter().product();
+    (0..outer)
+        .flat_map(|o| (0..inner).map(move |i| (o, i)))
+        .map(|(o, i)| (0..len).map(|a| (o * len + a) * inner + i).collect())
+        .collect()
+}
+
+/// `exp(x - max) / sum` along `axis`, one row at a time, in the order the
+/// contract fixes: the maximum (IEEE `maximum`, so a NaN makes the row NaN), the
+/// subtraction, the own `exp`, the sum in ascending index from `+0.0`, then the
+/// division. A row of the axis sits at `(outer * len + a) * inner + i`, so any
+/// axis of any rank works and rows never read each other.
+fn softmax(input: &[f32], shape: &[usize], axis: usize) -> Vec<f32> {
+    let len = shape[axis];
+    let inner: usize = shape[axis + 1..].iter().product();
+    let outer: usize = shape[..axis].iter().product();
+    let mut out = vec![0.0f32; input.len()];
+    for o in 0..outer {
+        for i in 0..inner {
+            let at = |a: usize| (o * len + a) * inner + i;
+            let max = (1..len).fold(input[at(0)], |m, a| maximum(m, input[at(a)]));
+            let mut sum = 0.0f32;
+            for a in 0..len {
+                let e = crate::math::exp(input[at(a)] - max);
+                out[at(a)] = e;
+                sum += e;
+            }
+            for a in 0..len {
+                out[at(a)] /= sum;
+            }
+        }
+    }
+    out
+}
+
 /// Row-major `[m, k] x [k, n]`. Each output element sums in ascending `k`
 /// order in `f32`, one fused multiply-add (a single rounding) per step.
 /// `f32::mul_add` rounds once (IEEE fused multiply-add), in hardware where there
@@ -194,6 +236,149 @@ mod tests {
             f32::MAX,
             f32::INFINITY,
         ]
+    }
+
+    /// The float64 softmax of one row, the oracle for the bound tests.
+    fn softmax_f64(row: &[f32]) -> Vec<f64> {
+        let max = row
+            .iter()
+            .fold(f64::NEG_INFINITY, |m, &x| m.max(f64::from(x)));
+        let e: Vec<f64> = row.iter().map(|&x| (f64::from(x) - max).exp()).collect();
+        let sum: f64 = e.iter().sum();
+        e.iter().map(|v| v / sum).collect()
+    }
+
+    fn run_softmax(input: &[f32], shape: &[usize], axis: usize) -> Vec<f32> {
+        apply(&Op::Softmax { axis }, &[input], &[shape])
+    }
+
+    #[test]
+    fn softmax_rows_lists_every_position_once_in_axis_order() {
+        let rows = softmax_rows(&[2, 3, 2], 1);
+        assert_eq!(
+            rows,
+            [vec![0, 2, 4], vec![1, 3, 5], vec![6, 8, 10], vec![7, 9, 11]]
+        );
+        assert_eq!(softmax_rows(&[4], 0), [vec![0, 1, 2, 3]]);
+        assert_eq!(softmax_rows(&[2, 2], 0), [vec![0, 2], vec![1, 3]]);
+        assert_eq!(softmax_rows(&[2, 2], 1), [vec![0, 1], vec![2, 3]]);
+    }
+
+    #[test]
+    fn softmax_known_rows() {
+        let out = run_softmax(&[1.0, 1.0, 1.0], &[1, 3], 1);
+        assert!(out.iter().all(|&v| v == 1.0 / 3.0), "{out:?}");
+        assert_eq!(run_softmax(&[5.0], &[1], 0), [1.0]);
+        assert_eq!(run_softmax(&[7.0], &[1, 1], 1), [1.0]);
+        let out = run_softmax(&[0.0, 1000.0, -1000.0], &[3], 0);
+        assert_eq!(out, [0.0, 1.0, 0.0]);
+        let out = run_softmax(&[f32::NEG_INFINITY, 0.0, 1.0], &[3], 0);
+        assert_eq!(out[0], 0.0);
+        assert!((out[1] + out[2] - 1.0).abs() < 1e-6, "{out:?}");
+        assert!(out[1] < out[2]);
+        // -0.0 and 0.0 are the same number to the exponential.
+        let out = run_softmax(&[-0.0, 0.0, -0.0], &[3], 0);
+        assert!(out.iter().all(|&v| v == 1.0 / 3.0), "{out:?}");
+    }
+
+    #[test]
+    fn softmax_of_a_row_with_nan_infinity_or_no_finite_maximum_is_all_nan() {
+        for row in [
+            [f32::NAN, 0.0, 1.0],
+            [0.0, f32::NAN, 1.0],
+            [f32::INFINITY, 0.0, 1.0],
+            [f32::INFINITY, f32::INFINITY, 0.0],
+            [f32::NEG_INFINITY; 3],
+            [f32::NAN, f32::INFINITY, 0.0],
+        ] {
+            let out = run_softmax(&row, &[3], 0);
+            assert!(out.iter().all(|v| v.is_nan()), "{row:?} gave {out:?}");
+        }
+        // The rows beside a NaN row are untouched.
+        let out = run_softmax(&[f32::NAN, 0.0, 1.0, 2.0, 2.0, 2.0], &[2, 3], 1);
+        assert!(out[..3].iter().all(|v| v.is_nan()));
+        assert!(out[3..].iter().all(|&v| v == 1.0 / 3.0), "{out:?}");
+    }
+
+    #[test]
+    fn softmax_is_the_formula_along_every_axis_of_a_rank_three_tensor() {
+        let shape = [2usize, 3, 4];
+        let input: Vec<f32> = (0..24)
+            .map(|i| ((i * 7 % 11) as f32 - 5.0) * 0.75)
+            .collect();
+        for axis in 0..3 {
+            let out = run_softmax(&input, &shape, axis);
+            let (len, inner) = (shape[axis], shape[axis + 1..].iter().product::<usize>());
+            let outer: usize = shape[..axis].iter().product();
+            for o in 0..outer {
+                for i in 0..inner {
+                    let idx: Vec<usize> = (0..len).map(|a| (o * len + a) * inner + i).collect();
+                    let row: Vec<f32> = idx.iter().map(|&p| input[p]).collect();
+                    for (a, want) in softmax_f64(&row).iter().enumerate() {
+                        let got = f64::from(out[idx[a]]);
+                        assert!(
+                            (got - want).abs() <= want * 8.0 * f64::from(f32::EPSILON),
+                            "axis {axis} row ({o},{i}) element {a}: {got} vs {want}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn softmax_sums_in_ascending_index_order_and_divides_once() {
+        // The pinned definition, written out: serial sum from +0.0, then a division.
+        let mut state = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((state >> 40) as f32 / (1u64 << 24) as f32 - 0.5) * 12.0
+        };
+        let mut differs_from_reverse = 0;
+        for n in [2usize, 3, 7, 16, 17, 40, 100] {
+            for _ in 0..50 {
+                let row: Vec<f32> = (0..n).map(|_| next()).collect();
+                let max = row.iter().fold(row[0], |m, &x| maximum(m, x));
+                let e: Vec<f32> = row.iter().map(|&x| crate::math::exp(x - max)).collect();
+                let forward = e.iter().fold(0.0f32, |s, &v| s + v);
+                let backward = e.iter().rev().fold(0.0f32, |s, &v| s + v);
+                differs_from_reverse += usize::from(forward != backward);
+                let want: Vec<f32> = e.iter().map(|&v| v / forward).collect();
+                let got = run_softmax(&row, &[n], 0);
+                assert!(
+                    got.iter()
+                        .zip(&want)
+                        .all(|(a, b)| a.to_bits() == b.to_bits()),
+                    "n {n}"
+                );
+            }
+        }
+        // The check can fail: another order gives other bits for some rows.
+        assert!(differs_from_reverse > 20, "{differs_from_reverse}");
+    }
+
+    #[test]
+    fn a_softmax_row_does_not_depend_on_the_rows_beside_it() {
+        let a = [0.5f32, -1.0, 2.0, 0.25];
+        let b = [3.0f32, 3.0, -7.0, 1.0];
+        let alone = run_softmax(&a, &[1, 4], 1);
+        let batch = run_softmax(&[a, b].concat(), &[2, 4], 1);
+        assert_eq!(&batch[..4], alone.as_slice());
+        let swapped = run_softmax(&[b, a].concat(), &[2, 4], 1);
+        assert_eq!(&swapped[4..], alone.as_slice());
+    }
+
+    #[test]
+    fn softmax_outputs_stay_in_zero_one_and_sum_to_one_within_rounding() {
+        for n in [1usize, 2, 5, 33] {
+            let row: Vec<f32> = (0..n).map(|i| (i as f32 * 1.7).sin() * 9.0).collect();
+            let out = run_softmax(&row, &[n], 0);
+            assert!(out.iter().all(|&v| (0.0..=1.0).contains(&v)), "{out:?}");
+            let sum: f64 = out.iter().map(|&v| f64::from(v)).sum();
+            assert!((sum - 1.0).abs() < (n as f64 + 2.0) * 2.0 * f64::from(f32::EPSILON));
+        }
     }
 
     #[test]

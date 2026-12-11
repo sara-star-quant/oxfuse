@@ -27,6 +27,7 @@ pub(super) fn apply(op: &Op, inputs: &[&[f32]], shapes: &[&[usize]]) -> Vec<f32>
         | Op::Mul
         | Op::Sub
         | Op::Div
+        | Op::Softmax { .. }
         | Op::Neg
         | Op::Min
         | Op::Max

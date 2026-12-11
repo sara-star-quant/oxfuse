@@ -51,6 +51,30 @@ pub(crate) const SIGMOID_ABSOLUTE: f64 = pow2(-149);
 pub(crate) const SIGMOID_TINY_BELOW: f32 = -87.0;
 pub(crate) const SIGMOID_TINY_BOUND: f64 = pow2(-125);
 
+/// Relative error of one `Softmax` output over its exact value, for a row of `n`
+/// elements, where `t` stands for `|t_i| + sum_j y_j |t_j|` with `t = x - max`
+/// (the subtraction rounds, and that moves each exponential by `|t| 2^-24`).
+/// Each exponential is within 2^-22 (1 ulp, with margin), the serial sum of `n`
+/// terms adds `(n - 1)` roundings of 2^-24 on top of its terms' errors, and the
+/// division rounds once. The factor takes the second-order terms.
+pub(crate) fn softmax_relative(n: usize, t: f64) -> f64 {
+    let first = add(
+        add(2.0 * pow2(-22), mul(n as f64 + 1.0, pow2(-24))),
+        mul(t, pow2(-24)),
+    );
+    mul(first, 1.0 + pow2(-19))
+}
+
+/// Added to a `Softmax` bound per element of the row: an exponential that
+/// underflows is off by at most the spacing of subnormals, and the sum is at least 1.
+pub(crate) const SOFTMAX_ABSOLUTE: f64 = pow2(-149);
+
+/// The absolute term for a row of `n`: one spacing for each of its `n` exponentials and one
+/// for the sum.
+pub(crate) fn softmax_absolute(n: usize) -> f64 {
+    mul(n as f64 + 1.0, SOFTMAX_ABSOLUTE)
+}
+
 /// Round a float64 result up by one unit of its relative error.
 fn up(x: f64) -> f64 {
     x * (1.0 + f64::EPSILON)
@@ -252,8 +276,32 @@ fn propagate(op: &Op, v: &[&[f32]], e: &[&[f64]], shapes: &[&[usize]], out: &[f3
                 bound
             })
             .collect(),
+        Op::Softmax { axis } => softmax_bounds(v[0], e[0], out, shapes[0], *axis),
         Op::MatMul => matmul_bounds(v, e, shapes),
     }
+}
+
+/// `Softmax`: an input error `e` moves a row by at most `e / 2` (the sum of
+/// `|dy_i / dx_j|` over a row is `2 y_i (1 - y_i) <= 1/2`), then the rounding of the
+/// kernel's own steps, relative to the output, see [`softmax_relative`].
+fn softmax_bounds(x: &[f32], ex: &[f64], out: &[f32], shape: &[usize], axis: usize) -> Vec<f64> {
+    let mut bounds = vec![0.0; out.len()];
+    for row in kernels::softmax_rows(shape, axis) {
+        let max = row
+            .iter()
+            .fold(f32::NEG_INFINITY, |m, &p| kernels::maximum(m, x[p]));
+        let spread = |p: usize| up(f64::from(x[p] - max).abs());
+        let weighted = row
+            .iter()
+            .fold(0.0, |s, &p| add(s, mul(f64::from(out[p]), spread(p))));
+        let input = row.iter().fold(0.0f64, |m, &p| m.max(ex[p]));
+        let absolute = softmax_absolute(row.len());
+        for &p in &row {
+            let rel = softmax_relative(row.len(), add(spread(p), weighted));
+            bounds[p] = add(add(mul(input, 0.5), mul(rel, f64::from(out[p]))), absolute);
+        }
+    }
+    bounds
 }
 
 /// Replays the fixed order of the reference kernel: for each output element,
@@ -587,6 +635,18 @@ pub(crate) mod tests {
             let out: Vec<f64> = match &step.op {
                 Op::Relu => a.iter().map(|&x| x.max(0.0)).collect(),
                 Op::Sigmoid => a.iter().map(|&x| 1.0 / (1.0 + (-x).exp())).collect(),
+                Op::Softmax { axis } => {
+                    let mut out = vec![0.0; a.len()];
+                    for row in kernels::softmax_rows(shapes[0], *axis) {
+                        let max = row.iter().fold(f64::NEG_INFINITY, |m, &p| m.max(a[p]));
+                        let e: Vec<f64> = row.iter().map(|&p| (a[p] - max).exp()).collect();
+                        let sum: f64 = e.iter().sum();
+                        for (&p, v) in row.iter().zip(&e) {
+                            out[p] = v / sum;
+                        }
+                    }
+                    out
+                }
                 Op::Reshape { .. } => a.clone(),
                 Op::Transpose { perm } => kernels::transpose(a, shapes[0], perm),
                 Op::Neg => a.iter().map(|&x| -x).collect(),
@@ -675,6 +735,11 @@ pub(crate) mod tests {
             let c = g.constant("cap", vec![], vec![0.9]).unwrap();
             cur = g.node("lo2", Op::Min, &[c, cur]).unwrap();
         }
+        if pick(15, 3) == 0 {
+            cur = g
+                .node("sm", Op::Softmax { axis: pick(16, 2) }, &[cur])
+                .unwrap();
+        }
         if pick(8, 2) == 0 {
             cur = g.node("r", Op::Relu, &[cur]).unwrap();
         }
@@ -707,6 +772,123 @@ pub(crate) mod tests {
             }
         }
         assert!(widest > 0.0);
+    }
+
+    fn softmax_graph(axis: usize, shape: Vec<usize>) -> Graph {
+        let mut g = GraphBuilder::new(Limits::default());
+        let x = g.input("x", shape).unwrap();
+        let y = g.node("y", Op::Softmax { axis }, &[x]).unwrap();
+        g.finish(&[y]).unwrap()
+    }
+
+    #[test]
+    fn the_softmax_bound_contains_the_exact_result_and_is_not_loose() {
+        let mut widest = 0.0f64;
+        for (case, n) in [1usize, 2, 3, 7, 17, 64].into_iter().enumerate() {
+            for (s, scale) in [0.1f64, 1.0, 8.0, 30.0].into_iter().enumerate() {
+                let seed = (case * 10 + s) as u64;
+                let graph = softmax_graph(1, vec![3, n]);
+                let input = Tensor::new(vec![3, n], values(3 * n, seed, scale)).unwrap();
+                let out = analyze(&graph, std::slice::from_ref(&input))
+                    .unwrap()
+                    .remove(0);
+                let want = exact(&graph, std::slice::from_ref(&input)).remove(0);
+                for (i, ((&v, &b), &x)) in out.values.iter().zip(&out.bounds).zip(&want).enumerate()
+                {
+                    let off = (x - f64::from(v)).abs();
+                    assert!(off <= b, "n {n} scale {scale} element {i}: {off} > {b}");
+                    // Loose by a few thousand at most: the bound is a worst case, not a guess.
+                    if v > 1e-30 {
+                        assert!(
+                            b <= 8e-5 * f64::from(v) + 1e-30,
+                            "n {n} scale {scale}: {b} vs {v}"
+                        );
+                    }
+                    widest = widest.max(off / f64::from(v).max(f64::MIN_POSITIVE));
+                }
+            }
+        }
+        assert!(widest > 0.0, "no rounding observed, the test cannot fail");
+    }
+
+    #[test]
+    fn a_softmax_input_error_moves_the_output_by_at_most_half_of_it() {
+        let input = Tensor::new(vec![1, 3], vec![0.5, -0.25, 1.5]).unwrap();
+        // The point rule on its own: a given error on each input element.
+        let values_in = [input.data()];
+        let errs: [&[f64]; 1] = [&[0.1, 0.0, 0.3]];
+        let out = kernels::apply(&Op::Softmax { axis: 1 }, &values_in, &[&[1, 3]]);
+        let b = propagate(
+            &Op::Softmax { axis: 1 },
+            &values_in,
+            &errs,
+            &[&[1, 3]],
+            &out,
+        );
+        // 0.3 / 2 is the whole input part; the own rounding adds about 1e-6 relative.
+        for (&bound, &y) in b.iter().zip(&out) {
+            assert!(
+                bound >= 0.15 && bound < 0.15 + 1e-5 * f64::from(y).max(1e-3),
+                "{bound}"
+            );
+        }
+        // A zero input error leaves only the rounding part, below 2^-17 of the value here.
+        let zero: [&[f64]; 1] = [&[0.0, 0.0, 0.0]];
+        let b = propagate(
+            &Op::Softmax { axis: 1 },
+            &values_in,
+            &zero,
+            &[&[1, 3]],
+            &out,
+        );
+        for (&bound, &y) in b.iter().zip(&out) {
+            assert!(
+                bound > 0.0 && bound < f64::from(y) * pow2(-17),
+                "{bound} {y}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_softmax_relative_term_grows_with_the_row_and_the_spread_and_is_pinned() {
+        let base = softmax_relative(1, 0.0);
+        assert!(softmax_relative(2, 0.0) > base);
+        assert!(softmax_relative(1, 1.0) > base);
+        // 2 * 2^-22 + 2 * 2^-24 = 2.5 * 2^-22 = 5 * 2^-23, times 1 + 2^-19.
+        let want = 5.0 * pow2(-23) * (1.0 + pow2(-19));
+        assert!((base / want - 1.0).abs() < 1e-9, "{base} vs {want}");
+        // The spread enters with 2^-24 per unit.
+        let step = softmax_relative(1, 16.0) - base;
+        assert!(
+            (step / (16.0 * pow2(-24) * (1.0 + pow2(-19))) - 1.0).abs() < 1e-9,
+            "{step}"
+        );
+    }
+
+    #[test]
+    fn the_softmax_absolute_term_is_one_spacing_per_element_and_one_more() {
+        for n in [1usize, 2, 7, 64] {
+            let want = (n as f64 + 1.0) * pow2(-149);
+            let got = softmax_absolute(n);
+            // The bound arithmetic rounds up, by one relative step at most.
+            assert!(
+                got >= want && got <= want * (1.0 + 4.0 * f64::EPSILON),
+                "n {n}: {got} vs {want}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_softmax_of_one_element_is_one_with_a_small_bound() {
+        let graph = softmax_graph(0, vec![1]);
+        let input = Tensor::new(vec![1], vec![123.0]).unwrap();
+        let out = analyze(&graph, &[input]).unwrap().remove(0);
+        assert_eq!(out.values, [1.0]);
+        assert!(
+            out.bounds[0] > 0.0 && out.bounds[0] < 1e-5,
+            "{}",
+            out.bounds[0]
+        );
     }
 
     #[test]

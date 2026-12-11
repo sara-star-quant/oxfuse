@@ -1,0 +1,6 @@
+---
+source: crates/cli/tests/invalid_graphs.rs
+expression: "String::from_utf8_lossy(&output.stderr).trim_end()"
+input_file: tests/invalid/softmax_missing_axis.json
+---
+error[E018]: node `y`: Softmax requires attribute `axis` (at nodes[0].attrs)

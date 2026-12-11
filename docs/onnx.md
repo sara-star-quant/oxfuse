@@ -16,6 +16,7 @@ Default-domain opsets 13 through 21 only (the ML domain has no version check; th
 | ONNX op | Lowered to | Rules |
 |---|---|---|
 | `Relu`, `Sigmoid` | same op | |
+| `Softmax` | `Softmax` | opset 13 semantics: `axis` defaults to -1, may be negative and must name a dimension of the input (a scalar has none), normalised at import; one input |
 | `MatMul` | `MatMul` | rank 2 only |
 | `Add`, `Mul`, `Sub`, `Div` | same op | operands broadcast like NumPy in the IR, whether they are initializers, inputs or computed values; nothing is expanded at import |
 | `Neg` | `Neg` | one input |
@@ -32,7 +33,7 @@ Default-domain opsets 13 through 21 only (the ML domain has no version check; th
 
 Every attribute a handler does not read is an error that names the node, so nothing is dropped silently. Initializers that are also listed as graph inputs (older IR versions) are constants; the initializer decides their type and shape, the declaration is not read. Unused initializers do not reach the graph.
 
-Not supported: convolution, pooling, normalization, `Softmax`, attention, quantization, control flow, sequences, sparse tensors, external data files, dtypes other than float32, dynamic shapes, general broadcasting.
+Not supported: convolution, pooling, normalization, attention, quantization, control flow, sequences, sparse tensors, external data files, dtypes other than float32, dynamic shapes, general broadcasting.
 
 ## Numerics
 
@@ -66,4 +67,4 @@ Errors from the IR (`E0xx`) pass through with their own codes. `E107` to `E113` 
 
 ## How it is checked
 
-`scripts/gen_onnx_fixtures.py` builds 14 small models with the `onnx` package and evaluates each three times: onnxruntime, the `onnx` package's reference evaluator at float32, and the same evaluator on a float64 copy of the model. Generation fails unless all three agree, and the committed expected values are the float64 run. Data are multiples of 0.25, so every fixture without `Sigmoid` is exact in float32 and must match bit for bit; `Sigmoid` fixtures use an absolute and relative tolerance of 1e-6. `just onnx-check` recomputes and compares the committed files. The Rust tests run every fixture on the reference and fast CPU backends (the two must print the same bits) and, in the CLI tests, on the GPU backend when an adapter exists.
+`scripts/gen_onnx_fixtures.py` builds 20 small models with the `onnx` package and evaluates each three times: onnxruntime, the `onnx` package's reference evaluator at float32, and the same evaluator on a float64 copy of the model. Generation fails unless all three agree, and the committed expected values are the float64 run. Data are multiples of 0.25, so every fixture without `Sigmoid` or `Softmax` is exact in float32 and must match bit for bit; those fixtures use an absolute and relative tolerance of 1e-6. `just onnx-check` recomputes and compares the committed files. The Rust tests run every fixture on the reference and fast CPU backends (the two must print the same bits) and, in the CLI tests, on the GPU backend when an adapter exists.

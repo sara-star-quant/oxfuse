@@ -6,7 +6,8 @@
     "fused-defined": "Defined as one fused multiply-add per step in ascending k from +0.0; bit-identical to the reference on the tested platforms.",
     "own-math": "Computed with the project's own exp; bit-identical to the reference on the tested platforms and pinned by a hash over all 2^32 inputs.",
     "bounded": "When every input is zero or a normal number: within a stated rounding bound of the float64 result; bit-identical to the reference on adapters that fuse the same way (Apple M1 Pro, Tesla T4 measured). Subnormal, NaN and infinite inputs are not promised.",
-    "measured": "Not promised: the maximum distance from the reference is measured per adapter by `oxfuse gpu-selftest`."
+    "measured": "Not promised: the maximum distance from the reference is measured per adapter by `oxfuse gpu-selftest`.",
+    "unsupported": "The backend returns `Error::Backend` at compile time for this operator, naming it. Nothing is computed and nothing is promised."
   },
   "backends": [
     "reference",
@@ -40,6 +41,25 @@
         {
           "file": "crates/runtime/src/kernels.rs",
           "test": "sigmoid_stays_within_four_epsilon_of_the_f64_formula"
+        },
+        {
+          "file": "crates/runtime/src/cpu/vecmath.rs",
+          "test": "exp_and_sigmoid_match_the_pinned_hashes_on_every_input"
+        }
+      ]
+    },
+    {
+      "op": "Softmax",
+      "backend": "reference",
+      "level": "own-math",
+      "evidence": [
+        "docs/semantics.md",
+        "crates/runtime/src/math.rs"
+      ],
+      "tests": [
+        {
+          "file": "crates/runtime/src/kernels.rs",
+          "test": "softmax_sums_in_ascending_index_order_and_divides_once"
         },
         {
           "file": "crates/runtime/src/cpu/vecmath.rs",
@@ -213,6 +233,25 @@
       ]
     },
     {
+      "op": "Softmax",
+      "backend": "cpu",
+      "level": "own-math",
+      "evidence": [
+        "docs/semantics.md",
+        "crates/runtime/src/math.rs"
+      ],
+      "tests": [
+        {
+          "file": "crates/runtime/tests/cpu_equivalence.rs",
+          "test": "softmax_returns_the_reference_bits_for_every_axis_and_length"
+        },
+        {
+          "file": "crates/runtime/tests/batch_invariance.rs",
+          "test": "a_softmax_over_the_columns_is_batch_invariant_on_both_backends"
+        }
+      ]
+    },
+    {
       "op": "Add",
       "backend": "cpu",
       "level": "exact",
@@ -380,6 +419,21 @@
         {
           "file": "crates/wgpu/src/selftest.rs",
           "test": "sigmoid_ulp_is_the_largest_distance_over_finite_inputs"
+        }
+      ]
+    },
+    {
+      "op": "Softmax",
+      "backend": "gpu",
+      "level": "unsupported",
+      "evidence": [
+        "docs/semantics.md",
+        "docs/adapters.md"
+      ],
+      "tests": [
+        {
+          "file": "crates/wgpu/tests/limits.rs",
+          "test": "softmax_is_refused_by_the_gpu_backend_with_a_message_naming_it"
         }
       ]
     },

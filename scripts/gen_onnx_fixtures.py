@@ -6,7 +6,7 @@ float32 (onnxruntime and the `onnx` package's pure-Python ReferenceEvaluator)
 and once at float64 (ReferenceEvaluator on a double-precision copy), and
 refuses to write anything unless the three agree. The committed expected
 values are the float64 evaluation. Data are dyadic (multiples of 0.25), so
-every non-Sigmoid fixture is exact in float32 and must match bit for bit.
+every fixture without a Sigmoid or Softmax is exact in float32 and must match bit for bit.
 
 Usage (needs the virtualenv from scripts/requirements-onnx.txt):
   .venv-onnx/bin/python -I scripts/gen_onnx_fixtures.py [--check]
@@ -103,6 +103,35 @@ def fixtures():
         [const("w1", dyadic(rs, (8, 6))), const("b1", dyadic(rs, (6,))),
          const("w2", dyadic(rs, (6, 3))), const("b2", dyadic(rs, (3,)))],
         {"x": dyadic(rs, (4, 8))},
+        sigmoid=True,
+    ))
+
+    rs = np.random.RandomState(3)
+    out.append(Fixture(
+        "softmax_axes",
+        [
+            helper.make_node("Softmax", ["x"], ["a"]),
+            helper.make_node("Softmax", ["x"], ["b"], axis=1),
+            helper.make_node("Softmax", ["x"], ["c"], axis=-3),
+        ],
+        [info("x", [2, 3, 4])], ["a", "b", "c"], [],
+        {"x": dyadic(rs, (2, 3, 4))},
+        sigmoid=True,
+    ))
+
+    rs = np.random.RandomState(4)
+    out.append(Fixture(
+        "gemm_relu_softmax",
+        [
+            helper.make_node("Gemm", ["x", "w1", "b1"], ["h1"], transB=1),
+            helper.make_node("Relu", ["h1"], ["a1"]),
+            helper.make_node("Gemm", ["a1", "w2", "b2"], ["z"], transB=1),
+            helper.make_node("Softmax", ["z"], ["y"], axis=1),
+        ],
+        [info("x", [1, 4])], ["y"],
+        [const("w1", dyadic(rs, (6, 4))), const("b1", dyadic(rs, (6,))),
+         const("w2", dyadic(rs, (3, 6))), const("b2", dyadic(rs, (3,)))],
+        {"x": dyadic(rs, (1, 4))},
         sigmoid=True,
     ))
 

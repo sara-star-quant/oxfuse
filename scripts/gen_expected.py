@@ -51,6 +51,10 @@ def apply(node, args):
         return np.where(args[0] > 0, args[0], 0.0)
     if op == "Sigmoid":
         return 1.0 / (1.0 + np.exp(-args[0]))
+    if op == "Softmax":
+        axis = attrs["axis"]
+        e = np.exp(args[0] - args[0].max(axis=axis, keepdims=True))
+        return e / e.sum(axis=axis, keepdims=True)
     if op == "Add":
         return args[0] + args[1]
     if op == "Mul":
@@ -94,7 +98,7 @@ def evaluate(graph, inputs):
 
 
 def sigmoid_dependent(graph):
-    """Returns a function: does this value depend on a Sigmoid node?"""
+    """Returns a function: does this value depend on a Sigmoid or Softmax node?"""
     nodes = {n["name"]: n for n in graph["nodes"]}
     memo = {}
 
@@ -102,7 +106,7 @@ def sigmoid_dependent(graph):
         if name not in memo:
             node = nodes.get(name)
             memo[name] = node is not None and (
-                node["op"] == "Sigmoid" or any(dep(i) for i in node["inputs"])
+                node["op"] in ("Sigmoid", "Softmax") or any(dep(i) for i in node["inputs"])
             )
         return memo[name]
 
@@ -122,7 +126,7 @@ def expected_doc(graph, inputs):
     for name, value in outputs:
         out = {"name": name, "shape": list(value.shape), "values": [float(x) for x in value.reshape(-1)]}
         if dep(name):
-            out["tolerance"] = LOOSE  # only outputs that depend on Sigmoid are loose
+            out["tolerance"] = LOOSE  # only outputs that depend on Sigmoid or Softmax are loose
         docs.append(out)
     return {"tolerance": EXACT, "outputs": docs}
 
