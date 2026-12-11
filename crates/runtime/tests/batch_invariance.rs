@@ -37,8 +37,9 @@ fn rows(m: usize, salt: usize) -> Vec<f32> {
     x
 }
 
-/// x[m, K] -> MatMul W1[K, N] -> Relu -> MatMul W2[N, P] -> Sigmoid.
-fn mlp(backend: &dyn Backend, m: usize) -> Box<dyn oxfuse_runtime::Executable> {
+/// x[m, K] -> MatMul W1[K, N] -> Relu -> MatMul W2[N, P] -> `head` (Sigmoid or a Softmax over
+/// the P columns: it reads one row only).
+fn mlp(backend: &dyn Backend, m: usize, head: &Op) -> Box<dyn oxfuse_runtime::Executable> {
     let mut b = GraphBuilder::new(Limits::default());
     let x = b.input("x", vec![m, K]).unwrap();
     let w1 = b.constant("w1", vec![K, N], finite(K * N, 1)).unwrap();
@@ -46,7 +47,7 @@ fn mlp(backend: &dyn Backend, m: usize) -> Box<dyn oxfuse_runtime::Executable> {
     let r = b.node("r", Op::Relu, &[h]).unwrap();
     let w2 = b.constant("w2", vec![N, P], finite(N * P, 2)).unwrap();
     let o = b.node("o", Op::MatMul, &[r, w2]).unwrap();
-    let y = b.node("y", Op::Sigmoid, &[o]).unwrap();
+    let y = b.node("y", head.clone(), &[o]).unwrap();
     backend.compile(&b.finish(&[y]).unwrap()).unwrap()
 }
 
@@ -61,11 +62,11 @@ fn bits_of(t: &Tensor) -> Vec<u32> {
     t.data().iter().map(|&v| comparable_bits(v)).collect()
 }
 
-fn check(backend: &dyn Backend, name: &str) {
-    let single = mlp(backend, 1);
+fn check(backend: &dyn Backend, name: &str, head: &Op) {
+    let single = mlp(backend, 1, head);
     for m in ROWS {
         let x = rows(m, m);
-        let full = mlp(backend, m)
+        let full = mlp(backend, m, head)
             .run(&[Tensor::new(vec![m, K], x.clone()).unwrap()])
             .unwrap();
         let full = bits_of(&full[0]);
@@ -87,10 +88,17 @@ fn check(backend: &dyn Backend, name: &str) {
 
 #[test]
 fn the_reference_backend_is_batch_invariant() {
-    check(&ReferenceBackend, "reference");
+    check(&ReferenceBackend, "reference", &Op::Sigmoid);
 }
 
 #[test]
 fn the_cpu_backend_is_batch_invariant() {
-    check(&CpuBackend, "cpu");
+    check(&CpuBackend, "cpu", &Op::Sigmoid);
+}
+
+#[test]
+fn a_softmax_over_the_columns_is_batch_invariant_on_both_backends() {
+    let head = Op::Softmax { axis: 1 };
+    check(&ReferenceBackend, "reference softmax", &head);
+    check(&CpuBackend, "cpu softmax", &head);
 }

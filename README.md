@@ -84,7 +84,7 @@ The precise rules are in [docs/semantics.md](docs/semantics.md).
 | Line coverage | cargo-llvm-cov in CI, library code only; it says what the tests run, mutation testing says how well they check it |
 | Hostile input is handled | Loader fuzzing, bounded allocation, 3.07M generated graphs compared across backends with no divergence |
 | GPU backend: exact where IEEE allows, bounded elsewhere | Relu bit-exact on all 2^32 inputs; MatMul bit-identical to the reference on the Apple silicon GPUs and the Tesla T4 measured so far (inside the float64 bound on any adapter); Sigmoid inside a measured ulp bound; a CPU model of every kernel grid; Kani bounded model checking of the dispatch fold and the matmul, transpose, permute and broadcast index arithmetic (bounded sizes, not a proof of the whole backend) |
-| ONNX models run correctly | 14 fixtures checked against onnxruntime and the `onnx` reference evaluator, bit-exact except one `Sigmoid` model; importer fuzzing ([docs/onnx.md](docs/onnx.md)) |
+| ONNX models run correctly | 20 fixtures checked against onnxruntime and the `onnx` reference evaluator, bit-exact except the `Sigmoid` and `Softmax` models; importer fuzzing ([docs/onnx.md](docs/onnx.md)) |
 | Builds on Rust 1.89 or newer | MSRV job in CI |
 
 Every claim maps to a row and a reproduction command in [docs/claims.md](docs/claims.md). Measured speeds, with machine and commands, are in [docs/benchmarks.md](docs/benchmarks.md). On a 512x512 matmul the single-threaded fast backend runs at 0.77x of `ndarray`'s speed (3.6x with threads), and one row against a 784x10 weight runs at 3.4x `ndarray`'s speed. A 784-256-10 classifier with a bias after each product runs at 3.9x `ndarray`'s speed at batch 1, 0.97x at batch 8 and 0.70x at batch 32 (0.85x with threads), all on the recorded machine.
@@ -95,6 +95,7 @@ Every claim maps to a row and a reproduction command in [docs/claims.md](docs/cl
 |---|---|---|---|
 | `Relu` | 1 | none | `x > 0 ? x : 0`, NaN propagates |
 | `Sigmoid` | 1 | none | `1 / (1 + exp(-x))` in `f32` |
+| `Softmax` | 1 | `axis` | `exp(x - max) / sum` along `axis`, sum in ascending index order, same shape |
 | `Add` | 2 | none | NumPy broadcasting: trailing dimensions are aligned, and a dimension of 1 (or a missing one) stretches |
 | `Mul` | 2 | none | as `Add` |
 | `Sub` | 2 | none | as `Add`; first minus second |

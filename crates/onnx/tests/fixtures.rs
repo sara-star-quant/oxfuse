@@ -181,6 +181,7 @@ fn fixture_set_covers_every_supported_op() {
         "Reshape",
         "Scaler",
         "Sigmoid",
+        "Softmax",
         "Transpose",
     ];
     let got: Vec<&str> = seen.iter().map(String::as_str).collect();

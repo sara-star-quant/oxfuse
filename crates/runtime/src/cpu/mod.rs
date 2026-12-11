@@ -86,7 +86,9 @@ fn take_reusable(
         // hold the result, because `apply_in_place` computes `buf op other`.
         Op::Relu | Op::Sigmoid | Op::Neg | Op::Reshape { .. } | Op::Sub | Op::Div => &[0],
         Op::Add | Op::Mul | Op::Min | Op::Max => &[0, 1],
-        Op::MatMul | Op::Transpose { .. } => return None,
+        // Softmax reads a whole row after writing part of it, and the reference
+        // kernel is its fast kernel: it gets a fresh buffer.
+        Op::MatMul | Op::Transpose { .. } | Op::Softmax { .. } => return None,
     };
     let size = plan.slot_shapes[step.output].iter().product::<usize>();
     for &at in candidates {

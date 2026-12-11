@@ -183,6 +183,20 @@ fn transpose_shape(node: &str, input: &[usize], perm: &[usize]) -> Result<Vec<us
         .ok_or_else(not_a_permutation)
 }
 
+/// `Softmax` keeps the shape; the axis must name a dimension, so a scalar has none.
+fn softmax_shape(node: &str, input: &[usize], axis: usize) -> Result<Vec<usize>, Error> {
+    if axis >= input.len() {
+        return Err(mismatch(
+            node,
+            format!(
+                "Softmax: axis {axis} is not a dimension of the rank {} input {input:?}",
+                input.len()
+            ),
+        ));
+    }
+    Ok(input.to_vec())
+}
+
 fn arity_error(node: &str, op: &Op, found: usize) -> Error {
     Error::Arity {
         node: node.to_owned(),
@@ -209,6 +223,7 @@ pub fn infer(node: &str, op: &Op, inputs: &[&TensorType]) -> Result<TensorType, 
     };
     match op {
         Op::Relu | Op::Sigmoid | Op::Neg => Ok(one()?.clone()),
+        Op::Softmax { axis } => Ok(TensorType::f32(softmax_shape(node, &one()?.shape, *axis)?)),
         Op::Transpose { perm } => Ok(TensorType::f32(transpose_shape(node, &one()?.shape, perm)?)),
         Op::Reshape { shape } => Ok(TensorType::f32(reshape_shape(node, &one()?.shape, shape)?)),
         Op::MatMul => {
@@ -513,6 +528,27 @@ mod tests {
     fn sigmoid_preserves_type() {
         let t = TensorType::f32(vec![4]);
         assert_eq!(infer("s", &Op::Sigmoid, &[&t]), Ok(t.clone()));
+    }
+
+    #[test]
+    fn softmax_keeps_the_shape_and_needs_an_axis_that_exists() {
+        let t = TensorType::f32(vec![2, 3, 4]);
+        for axis in 0..3 {
+            assert_eq!(infer("s", &Op::Softmax { axis }, &[&t]), Ok(t.clone()));
+        }
+        let err = infer("s", &Op::Softmax { axis: 3 }, &[&t]).unwrap_err();
+        assert!(err.to_string().contains("axis 3"), "{err}");
+        let scalar = TensorType::f32(vec![]);
+        assert!(infer("s", &Op::Softmax { axis: 0 }, &[&scalar]).is_err());
+        let vector = TensorType::f32(vec![1]);
+        assert_eq!(
+            infer("s", &Op::Softmax { axis: 0 }, &[&vector]),
+            Ok(vector.clone())
+        );
+        assert!(matches!(
+            infer("s", &Op::Softmax { axis: 0 }, &[&t, &t]),
+            Err(Error::Arity { .. })
+        ));
     }
 
     #[test]

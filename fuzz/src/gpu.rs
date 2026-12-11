@@ -63,7 +63,7 @@ pub fn op_agrees(
         // `Min` and `Max` run on the bit pattern, like `Relu`, so every input is exact.
         Op::Relu | Op::Min | Op::Max | Op::Reshape { .. } | Op::Transpose { .. } => bit_mismatch(&|_| true),
         // No GPU kernel yet: `gpu_compare` never runs these on the device.
-        Op::Sub | Op::Div | Op::Neg => None,
+        Op::Sub | Op::Div | Op::Neg | Op::Softmax { .. } => None,
         Op::Add | Op::Mul => {
             let all_in_tier = inputs.iter().all(|(_, d)| d.iter().all(|&x| in_tier(x)));
             if all_in_tier {

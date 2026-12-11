@@ -176,6 +176,7 @@ fn parse_op(node: &NodeDecl) -> Result<Op, Error> {
     let op = match node.op.as_str() {
         "Relu" => Op::Relu,
         "Sigmoid" => Op::Sigmoid,
+        "Softmax" => Op::Softmax { axis: axis(node)? },
         "Add" => Op::Add,
         "Mul" => Op::Mul,
         "Sub" => Op::Sub,
@@ -203,7 +204,24 @@ fn parse_op(node: &NodeDecl) -> Result<Op, Error> {
     if attrs.perm.is_some() && !matches!(op, Op::Transpose { .. }) {
         return Err(unexpected(node, &op, "perm"));
     }
+    if attrs.axis.is_some() && !matches!(op, Op::Softmax { .. }) {
+        return Err(unexpected(node, &op, "axis"));
+    }
     Ok(op)
+}
+
+fn axis(node: &NodeDecl) -> Result<usize, Error> {
+    let value = node.attrs.axis.ok_or_else(|| Error::MissingAttribute {
+        node: node.name.clone(),
+        op: "Softmax",
+        attr: "axis",
+    })?;
+    usize::try_from(value).map_err(|_| Error::InvalidAttribute {
+        node: node.name.clone(),
+        op: "Softmax",
+        attr: "axis",
+        reason: format!("{value} is not a non-negative integer"),
+    })
 }
 
 fn require(
@@ -584,6 +602,27 @@ mod tests {
     }
 
     #[test]
+    fn softmax_needs_a_non_negative_axis_and_no_other_op_takes_one() {
+        let ok = r#"{"name":"y","op":"Softmax","inputs":["x"],"attrs":{"axis":0}}"#;
+        assert!(load(&graph(ok, r#""y""#)).is_ok());
+        let missing = r#"{"name":"y","op":"Softmax","inputs":["x"]}"#;
+        assert!(matches!(
+            core_err(&graph(missing, r#""y""#)),
+            Error::MissingAttribute { .. }
+        ));
+        let negative = r#"{"name":"y","op":"Softmax","inputs":["x"],"attrs":{"axis":-1}}"#;
+        assert!(matches!(
+            core_err(&graph(negative, r#""y""#)),
+            Error::InvalidAttribute { .. }
+        ));
+        let stray = r#"{"name":"y","op":"Relu","inputs":["x"],"attrs":{"axis":0}}"#;
+        assert!(matches!(
+            core_err(&graph(stray, r#""y""#)),
+            Error::UnexpectedAttribute { .. }
+        ));
+    }
+
+    #[test]
     fn sigmoid_loads() {
         let node = r#"{"name":"y","op":"Sigmoid","inputs":["x"]}"#;
         assert!(load(&graph(node, r#""y""#)).is_ok());
@@ -853,7 +892,7 @@ mod tests {
 
     #[test]
     fn unsupported_op_path_is_the_op_field() {
-        let node = r#"{"name":"y","op":"Softmax","inputs":["x"]}"#;
+        let node = r#"{"name":"y","op":"Tanh","inputs":["x"]}"#;
         assert_eq!(path_of(&graph(node, r#""y""#)), "nodes[0].op");
     }
 

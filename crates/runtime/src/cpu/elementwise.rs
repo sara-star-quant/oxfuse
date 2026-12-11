@@ -88,7 +88,7 @@ pub(super) fn apply_in_place(op: &Op, buf: &mut [f32], other: Option<&[f32]>) {
             other.expect("Max has two operands"),
             crate::kernels::maximum,
         ),
-        Op::Reshape { .. } | Op::MatMul | Op::Transpose { .. } => {
+        Op::Reshape { .. } | Op::Softmax { .. } | Op::MatMul | Op::Transpose { .. } => {
             unreachable!("not an in-place op")
         }
     }

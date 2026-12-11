@@ -18,6 +18,21 @@ fn downlevel() -> Option<WgpuBackend> {
 }
 
 #[test]
+fn softmax_is_refused_by_the_gpu_backend_with_a_message_naming_it() {
+    if !available() {
+        return;
+    }
+    let mut b = GraphBuilder::new(Limits::default());
+    let x = b.input("x", vec![2, 3]).unwrap();
+    let y = b.node("y", Op::Softmax { axis: 1 }, &[x]).unwrap();
+    let graph = b.finish(&[y]).unwrap();
+    match common::gpu().compile(&graph) {
+        Err(Error::Backend(message)) => assert!(message.contains("Softmax"), "{message}"),
+        other => panic!("expected a backend error, got {:?}", other.map(|_| ())),
+    }
+}
+
+#[test]
 fn downlevel_limits_run_every_op() {
     if !available() {
         return;

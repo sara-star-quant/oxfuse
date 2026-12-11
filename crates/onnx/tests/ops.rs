@@ -34,6 +34,73 @@ fn relu_sigmoid_map_directly() {
     );
 }
 
+fn softmax_model(shape: &[i64], axis: Option<i64>, opset: i64) -> ModelProto {
+    let n = node("Softmax", &["x"], &["y"]);
+    let n = axis.map_or(n.clone(), |a| with_int(n, "axis", a));
+    model(
+        opset,
+        graph(vec![input("x", shape)], vec![], vec![n], &["y"]),
+    )
+}
+
+#[test]
+fn softmax_takes_the_last_axis_by_default_and_normalises_a_negative_one() {
+    // The default is -1: the same graph as naming axis 2 or -1 on a rank 3 input.
+    let want = ops(&load_ok(&softmax_model(&[2, 3, 4], Some(2), 13)));
+    assert_eq!(want, vec!["Softmax"]);
+    let data: Vec<f32> = (0..24).map(|i| (i % 7) as f32 * 0.5).collect();
+    let shape: &[usize] = &[2, 3, 4];
+    let reference = run(
+        &load_ok(&softmax_model(&[2, 3, 4], Some(2), 17)),
+        &[(shape, &data)],
+    );
+    for axis in [None, Some(-1)] {
+        let g = load_ok(&softmax_model(&[2, 3, 4], axis, 13));
+        assert_eq!(run(&g, &[(shape, &data)]), reference, "{axis:?}");
+        assert_eq!(shape_of_output(&g, 0), vec![2, 3, 4]);
+    }
+    // Axis 0 and -3 are the same axis, and differ from the last one.
+    let first = run(
+        &load_ok(&softmax_model(&[2, 3, 4], Some(0), 13)),
+        &[(shape, &data)],
+    );
+    let third_from_end = run(
+        &load_ok(&softmax_model(&[2, 3, 4], Some(-3), 13)),
+        &[(shape, &data)],
+    );
+    assert_eq!(first, third_from_end);
+    assert_ne!(first, reference);
+}
+
+#[test]
+fn softmax_rows_sum_to_one_along_the_named_axis() {
+    let g = load_ok(&softmax_model(&[2, 3], Some(1), 13));
+    let out = run(&g, &[(&[2, 3], &[1.0, 2.0, 3.0, 0.0, 0.0, 0.0])]).remove(0);
+    assert!((out[..3].iter().sum::<f32>() - 1.0).abs() < 1e-6, "{out:?}");
+    assert!(out[3..].iter().all(|&v| v == 1.0 / 3.0), "{out:?}");
+}
+
+#[test]
+fn softmax_with_an_axis_outside_the_rank_names_the_node() {
+    for (shape, axis) in [(vec![2, 3], 2), (vec![2, 3], -3), (vec![], 0), (vec![], -1)] {
+        match load(&softmax_model(&shape, Some(axis), 13)) {
+            Err(OnnxError::Shape { node, reason }) => {
+                assert!(node.contains("Softmax"), "{node}");
+                assert!(reason.contains("out of range"), "{reason}");
+            }
+            other => panic!("{shape:?} axis {axis}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn softmax_before_opset_13_is_refused_with_the_opset_error() {
+    match load(&softmax_model(&[2, 3], None, 11)) {
+        Err(OnnxError::Opset { .. }) => {}
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
 fn wrong_arity_names_the_node() {
     let m = single(
@@ -867,14 +934,14 @@ fn int64_initializer_as_graph_output_rejected() {
 
 #[test]
 fn unsupported_op_names_node_and_op() {
-    let mut n = node("Softmax", &["x"], &["y"]);
+    let mut n = node("Tanh", &["x"], &["y"]);
     n.name = "head".into();
     let m = model(13, graph(vec![input("x", &[2])], vec![], vec![n], &["y"]));
     assert_eq!(
         load(&m).unwrap_err(),
         OnnxError::UnsupportedOp {
             node: "head".into(),
-            op: "Softmax".into()
+            op: "Tanh".into()
         }
     );
 }

@@ -18,7 +18,7 @@
 
 use crate::analyze::{
     SIGMOID_ABSOLUTE, SIGMOID_RELATIVE, SIGMOID_TINY_BELOW, SIGMOID_TINY_BOUND, half_ulp,
-    operand_maps,
+    operand_maps, softmax_absolute, softmax_relative,
 };
 use crate::{Plan, Tensor, kernels};
 use oxfuse_core::{Error, Graph, Op};
@@ -53,6 +53,9 @@ pub(crate) const F32_MAX: f64 = f32::MAX as f64;
 /// Relative slack for a float64 evaluation of the sigmoid (an `exp` within a few ulps, a
 /// sum and a quotient).
 const SIGMOID_F64_SLACK: f64 = 16.0 * f64::EPSILON;
+
+/// The same for one term of a softmax row; the row's slack is this times its length plus one.
+const SOFTMAX_F64_SLACK: f64 = 16.0 * f64::EPSILON;
 
 pub(crate) fn up64(x: f64) -> f64 {
     if x.is_infinite() {
@@ -176,6 +179,74 @@ fn sigmoid(x: Interval) -> Interval {
     Interval::outward(lo - tiny, hi + tiny)
 }
 
+/// `Softmax` over one row of enclosures. The exact softmax rises with its own
+/// element and falls with the others, so `y_i` is largest at `x_i = hi_i` with every other
+/// element at its low end, and smallest the other way round. The ends are computed in
+/// float64 with slack for its `exp` and sum, then widened by the relative rounding of
+/// the kernel (see `softmax_relative`, where `|t|` is bounded by the spread of the row).
+/// An element that may be NaN or infinite makes the row unbounded: `inf - inf` is NaN.
+/// Relative slack of the float64 evaluation of one softmax row of `n`.
+fn softmax_slack(n: usize) -> f64 {
+    SOFTMAX_F64_SLACK * (n as f64 + 1.0)
+}
+
+/// The relative rounding term for a row of `n` whose elements spread over `spread`: `|t|` is
+/// below the spread, and it enters twice (the element and the weighted sum).
+fn softmax_row_relative(n: usize, spread: f64) -> f64 {
+    softmax_relative(n, 2.0 * up64(spread))
+}
+
+/// Both ends widened by the slack, the relative term and the absolute term.
+fn widen(lower: f64, upper: f64, slack: f64, rel: f64, absolute: f64) -> (f64, f64) {
+    (
+        lower * (1.0 - slack) * (1.0 - rel) - absolute,
+        upper * (1.0 + slack) * (1.0 + rel) + absolute,
+    )
+}
+
+fn softmax_row(row: &[Interval]) -> Vec<Interval> {
+    let n = row.len();
+    if row
+        .iter()
+        .any(|x| x.may_be_nan() || !x.lo.is_finite() || !x.hi.is_finite())
+    {
+        return vec![WHOLE; n];
+    }
+    if n == 1 {
+        return vec![Interval::point(1.0)];
+    }
+    let spread = row.iter().fold(f64::NEG_INFINITY, |m, x| m.max(x.hi))
+        - row.iter().fold(f64::INFINITY, |m, x| m.min(x.lo));
+    let rel = softmax_row_relative(n, spread);
+    let slack = softmax_slack(n);
+    let absolute = softmax_absolute(n);
+    (0..n)
+        .map(|i| {
+            let others = |end: fn(&Interval) -> f64, pivot: f64| {
+                (0..n)
+                    .filter(|&j| j != i)
+                    .map(|j| (end(&row[j]) - pivot).exp())
+                    .sum::<f64>()
+            };
+            let upper = 1.0 / (1.0 + others(|x| x.lo, row[i].hi));
+            let lower = 1.0 / (1.0 + others(|x| x.hi, row[i].lo));
+            let (lo, hi) = widen(lower, upper, slack, rel, absolute);
+            Interval::outward(lo.max(0.0), hi.min(1.0))
+        })
+        .collect()
+}
+
+fn softmax(v: &[Interval], shape: &[usize], axis: usize) -> Vec<Interval> {
+    let mut out = vec![WHOLE; v.len()];
+    for row in kernels::softmax_rows(shape, axis) {
+        let enclosures: Vec<Interval> = row.iter().map(|&p| v[p]).collect();
+        for (&p, y) in row.iter().zip(softmax_row(&enclosures)) {
+            out[p] = y;
+        }
+    }
+    out
+}
+
 fn matmul(a: &[Interval], b: &[Interval], shapes: &[&[usize]]) -> Vec<Interval> {
     let (m, k, n) = (shapes[0][0], shapes[0][1], shapes[1][1]);
     let mut out = Vec::with_capacity(m * n);
@@ -219,6 +290,7 @@ pub(crate) fn step(
             })
             .collect(),
         Op::Sigmoid => v[0].iter().map(|&x| sigmoid(x)).collect(),
+        Op::Softmax { axis } => softmax(v[0], shapes[0], *axis),
         Op::Neg => v[0]
             .iter()
             .map(|x| Interval {
@@ -410,6 +482,111 @@ mod tests {
             "hi {} vs {hi}",
             e.hi[i]
         );
+    }
+
+    #[test]
+    fn the_softmax_widening_arithmetic_is_pinned_with_exact_numbers() {
+        // Binary fractions, so every product and sum below is exact.
+        let (lo, hi) = widen(0.5, 0.75, 0.5, 0.25, 0.125);
+        assert_eq!(lo, 0.5 * 0.5 * 0.75 - 0.125);
+        assert_eq!(hi, 0.75 * 1.5 * 1.25 + 0.125);
+        assert_eq!(softmax_slack(3), 4.0 * SOFTMAX_F64_SLACK);
+        assert_eq!(softmax_slack(1), 2.0 * SOFTMAX_F64_SLACK);
+        // 2 * 2^-22 + (n + 1) * 2^-24 + 2 * spread * 2^-24, times 1 + 2^-19, for n = 3, spread = 10.
+        let first = 2.0 * 2f64.powi(-22) + 4.0 * 2f64.powi(-24) + 20.0 * 2f64.powi(-24);
+        let want = first * (1.0 + 2f64.powi(-19));
+        let got = softmax_row_relative(3, 10.0);
+        assert!((got / want - 1.0).abs() < 1e-12, "{got} vs {want}");
+        // A spread of 2 would make "twice the spread" and "two plus the spread" agree; 10 does not.
+        assert!(got > softmax_row_relative(3, 2.0));
+    }
+
+    fn softmax_ends(row: &[(f64, f64)]) -> Vec<(f64, f64)> {
+        let enclosures: Vec<Interval> = row.iter().map(|&(lo, hi)| Interval { lo, hi }).collect();
+        softmax_row(&enclosures)
+            .iter()
+            .map(|y| (y.lo, y.hi))
+            .collect()
+    }
+
+    #[test]
+    fn softmax_of_a_box_takes_the_best_and_worst_corner_of_each_element() {
+        // x0 in [0, 1], x1 = 0: y0 runs from 1 / (1 + e^0) to 1 / (1 + e^-1).
+        let ends = softmax_ends(&[(0.0, 1.0), (0.0, 0.0)]);
+        let (lo0, hi0) = (0.5, 1.0 / (1.0 + (-1.0f64).exp()));
+        assert!(ends[0].0 <= lo0 && lo0 - ends[0].0 < 1e-5, "{ends:?}");
+        assert!(ends[0].1 >= hi0 && ends[0].1 - hi0 < 1e-5, "{ends:?}");
+        // y1 is the mirror image.
+        let (lo1, hi1) = (1.0 - hi0, 0.5);
+        assert!(ends[1].0 <= lo1 && lo1 - ends[1].0 < 1e-5, "{ends:?}");
+        assert!(ends[1].1 >= hi1 && ends[1].1 - hi1 < 1e-5, "{ends:?}");
+    }
+
+    #[test]
+    fn softmax_of_one_element_is_exactly_one_and_a_point_row_is_narrow() {
+        assert_eq!(softmax_ends(&[(-5.0, 9.0)]), [(1.0, 1.0)]);
+        let ends = softmax_ends(&[(1.0, 1.0), (2.0, 2.0), (0.5, 0.5)]);
+        for (lo, hi) in ends {
+            assert!(lo <= hi && hi - lo < 1e-5 * hi.max(1e-3), "{lo} {hi}");
+        }
+    }
+
+    #[test]
+    fn softmax_of_a_row_that_may_be_infinite_or_nan_is_unbounded() {
+        for row in [
+            vec![(0.0, f64::INFINITY), (0.0, 1.0)],
+            vec![(f64::NEG_INFINITY, 0.0), (0.0, 1.0)],
+        ] {
+            let ends = softmax_ends(&row);
+            assert!(
+                ends.iter()
+                    .all(|&(lo, hi)| lo == f64::NEG_INFINITY && hi == f64::INFINITY)
+            );
+        }
+    }
+
+    #[test]
+    fn softmax_enclosures_hold_every_sampled_point_and_its_float32_result() {
+        let mut state = 7u64;
+        let mut next = move || {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 11) as f64 / (1u64 << 53) as f64
+        };
+        for n in [2usize, 3, 5, 17] {
+            for width in [0.01, 1.0, 20.0] {
+                let row: Vec<(f64, f64)> = (0..n)
+                    .map(|_| {
+                        let lo = f64::from((next() * 8.0 - 4.0) as f32);
+                        (lo, f64::from((lo + next() * width) as f32))
+                    })
+                    .collect();
+                let ends = softmax_ends(&row);
+                for _ in 0..200 {
+                    let x: Vec<f32> = row
+                        .iter()
+                        .map(|&(lo, hi)| (lo + next() * (hi - lo)) as f32)
+                        .collect();
+                    let got = kernels::apply(&Op::Softmax { axis: 0 }, &[&x], &[&[n]]);
+                    let max = x
+                        .iter()
+                        .fold(f64::NEG_INFINITY, |m, &v| m.max(f64::from(v)));
+                    let e: Vec<f64> = x.iter().map(|&v| (f64::from(v) - max).exp()).collect();
+                    let sum: f64 = e.iter().sum();
+                    for i in 0..n {
+                        let exact = e[i] / sum;
+                        for v in [exact, f64::from(got[i])] {
+                            assert!(
+                                ends[i].0 <= v && v <= ends[i].1,
+                                "n {n} width {width} element {i}: {v} not in {:?}",
+                                ends[i]
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

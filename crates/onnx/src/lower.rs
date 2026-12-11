@@ -137,6 +137,7 @@ impl Cx<'_> {
         match n.op.as_str() {
             "Relu" => self.unary(n, Op::Relu)?,
             "Sigmoid" => self.unary(n, Op::Sigmoid)?,
+            "Softmax" => self.softmax(n, &mut attrs)?,
             "MatMul" => self.matmul(n)?,
             "Add" => self.binary(n, Op::Add)?,
             "Mul" => self.binary(n, Op::Mul)?,
@@ -453,6 +454,26 @@ impl Cx<'_> {
             &[&x],
             target,
         )?;
+        self.define(out, Val::Tensor(y));
+        Ok(())
+    }
+
+    /// Opset 13 and later: `axis` defaults to -1 and names one dimension. Opsets below 13
+    /// (which coerce the input to 2-D) are refused earlier with the opset error.
+    fn softmax(&mut self, n: &Node, attrs: &mut Attrs) -> Result<(), OnnxError> {
+        let axis = attrs.int("axis")?.unwrap_or(-1);
+        let ([x_name], out) = self.arity::<1>(n)?;
+        let x = self.tensor(x_name, x_name)?;
+        let rank = x.shape.len() as i64;
+        let axis = if axis < 0 { axis + rank } else { axis };
+        let Some(axis) = usize::try_from(axis).ok().filter(|&a| (a as i64) < rank) else {
+            return Err(shape_err(
+                n,
+                format!("Softmax axis is out of range for rank {rank}"),
+            ));
+        };
+        let shape = x.shape.clone();
+        let y = self.emit(out, Op::Softmax { axis }, &[&x], shape)?;
         self.define(out, Val::Tensor(y));
         Ok(())
     }
