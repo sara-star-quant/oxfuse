@@ -25,7 +25,11 @@ doc:
 deny:
     cargo deny check
 
-ci: fmt-check lint test doc
+# The fuzz crate sits outside the workspace, so an exhaustive match on `Op` there is invisible to the other recipes.
+fuzz-check:
+    cargo check --manifest-path fuzz/Cargo.toml --all-targets --locked
+
+ci: fmt-check lint test doc fuzz-check
 
 # Everything the required CI jobs run that a laptop can: run it before every push.
 ready: ci scripts-test
