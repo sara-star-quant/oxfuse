@@ -117,6 +117,13 @@ mod enabled {
         if !out.status.success() && text(&out.stderr).contains("no adapter") {
             return None;
         }
+        // The GPU backend refuses Softmax by name; the fixture still runs on the CPU backends.
+        if backend == Some("wgpu")
+            && !out.status.success()
+            && text(&out.stderr).contains("Softmax is not supported on the GPU backend")
+        {
+            return None;
+        }
         assert!(out.status.success(), "{name}: {}", text(&out.stderr));
         Some(serde_json::from_str(&text(&out.stdout)).unwrap())
     }
