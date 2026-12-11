@@ -21,8 +21,9 @@ python3 -I scripts/public_model.py run model/iris.onnx --oxfuse target/release/o
 
 The `public-model` workflow runs the same commands on a hosted runner (dispatch only).
 
-## Result (Apple M1 Pro, onnxruntime 1.31.0)
+## Result (onnxruntime 1.31.0)
 
+The same counts come out on an arm64 laptop and on a hosted x86_64 runner (the `public-model` workflow).
 | Check | Result |
 |---|---|
 | Final probabilities inside the enclosure | 450 of 450 |
