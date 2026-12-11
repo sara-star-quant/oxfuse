@@ -25,6 +25,7 @@ MENTIONS = {
     "crates/cli/tests/repo_hygiene.rs": "tests that read licence files",
     "docs/comparison.md": "what other projects say about their licences",
     "docs/licensing.md": "the licence review",
+    "docs/public-model.md": "the licence the public model declares",
     "docs/provenance.md": "the licences of sources and dependencies",
     "scripts/dco_check.py": "the Developer Certificate of Origin",
 }
