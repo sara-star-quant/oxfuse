@@ -3,7 +3,7 @@
 
 OUTPUTS holds the model's outputs, TRACE the value of every node output that oxfuse
 names after the ONNX output (MatMul, Add, Mul, Sub, Div, Neg, Relu, Sigmoid, Min, Max,
-Clip, Gemm, and the ONNX-ML Scaler and LinearRegressor). Identity, Dropout and Constant produce no entry: their value is the one of
+Clip, Gemm, Softmax, and the ONNX-ML Scaler and LinearRegressor). Identity, Dropout and Constant produce no entry: their value is the one of
 their source, which is traced under its own name. Float tensors only.
 
 onnxruntime runs with every graph optimization off, so this checks the execution of the
@@ -25,7 +25,7 @@ from onnx import TensorProto, helper
 
 TRACED_OPS = {
     "MatMul", "Add", "Mul", "Sub", "Div", "Neg", "Relu", "Sigmoid", "Min", "Max", "Clip", "Gemm",
-    "Scaler", "LinearRegressor",
+    "Scaler", "LinearRegressor", "Softmax",
 }
 
 

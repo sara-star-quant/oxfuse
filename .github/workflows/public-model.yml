@@ -1,0 +1,30 @@
+name: public-model
+
+# Downloads a public iris model at a pinned commit, checks its hash and runs the conformance
+# measurement of docs/public-model.md. Dispatch only: it needs the network and the model is not
+# part of this repository.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: python3 -m pip install -r scripts/requirements-onnx.txt
+      - run: cargo build --release -p oxfuse --features onnx --locked
+      - run: python3 -I scripts/public_model.py fetch --out "$RUNNER_TEMP/model"
+      - name: CPU
+        run: lscpu | grep -E "Model name|Architecture" | cut -c1-200
+      - name: conform and analyze
+        run: |
+          set -o pipefail
+          python3 -I scripts/public_model.py run "$RUNNER_TEMP/model/iris.onnx" --oxfuse target/release/oxfuse | tee -a "$GITHUB_STEP_SUMMARY"

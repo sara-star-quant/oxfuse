@@ -4,6 +4,7 @@ All notable changes. The format follows Keep a Changelog; versions follow Semant
 
 ## Unreleased
 
+- Add `scripts/public_model.py` and a page that records a public iris model checked against onnxruntime with `conform` and `analyze`; `conform_vs_ort.py` gates a seeded twin of that model.
 - `Softmax` joins the operator set (ONNX opset 13 semantics, any axis). Each row is `exp(x - max) / sum` with the project's own `exp` and the sum in ascending index order, so the reference and the CPU backend agree bit for bit and a row never depends on the other rows. `analyze` and box analysis bound it. The GPU backend refuses a graph that contains it.
 
 ## 0.10.0 - 2026-12-10
