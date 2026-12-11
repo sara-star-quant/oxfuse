@@ -5,6 +5,9 @@ Gates (exit 1 if one fails):
   1. Unmodified networks, depth 2 to 12: never outside, whole and step by step.
   2. A layer whose weights are rounded to float16 (depth 8, every seed): outside step by
      step, and the first outside step is that layer's MatMul.
+  3. The iris twin (scripts/public_model.py, a 4-50-50-3 network with a Softmax head), 150 rows:
+     every traced value and the final probabilities inside; with the second layer's weights
+     rounded to float16, outside on every row, first at that layer.
 Reported only: how often the whole-graph check also catches the fp16 layer at each depth,
 and what Sigmoid networks do (onnxruntime's own exp is not ours, so outside is expected).
 
@@ -27,6 +30,7 @@ from onnx import TensorProto, helper, numpy_helper
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ort_trace  # noqa: E402
+import public_model  # noqa: E402
 
 WIDTH = 64
 DEPTHS = (2, 4, 8, 12)
@@ -95,6 +99,30 @@ def check(oxfuse, work, seed, depth, fp16_layer=None, op="Relu"):
     return whole, steps
 
 
+def twin_gates(oxfuse, work):
+    model = public_model.twin_model()
+    good = work / "twin.onnx"
+    onnx.save(model, good)
+    steps, first, certified, agree, _ = public_model.evaluate(oxfuse, good, report=False)
+    failures = []
+    inside = {name: counts for name, counts in steps.items() if counts[0] != counts[1]}
+    print(f"twin, unmodified: {len(inside)} of {len(steps)} traced outputs not fully inside, argmax certified {certified} of 150")
+    if inside or first:
+        failures.append(f"twin unmodified: not inside: {sorted(inside)}")
+    for init in model.graph.initializer:
+        if init.name == "layer2.weight":
+            rounded = numpy_helper.to_array(init).astype(np.float16).astype(np.float32)
+            init.CopyFrom(numpy_helper.from_array(rounded, init.name))
+    ran = work / "twin_fp16.onnx"
+    onnx.save(model, ran)
+    _, first, _, _, _ = public_model.evaluate(oxfuse, good, ran, report=False)
+    right = sum(name == "step g2 (Add)" for name in first.values())
+    print(f"twin, layer 2 in float16: outside on {len(first)} of 150 rows, first step right on {right}")
+    if len(first) != 150 or right != 150:
+        failures.append(f"twin fp16 layer 2: outside {len(first)}, right step {right} of 150")
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--oxfuse", required=True, help="an oxfuse built with --features onnx")
@@ -137,6 +165,7 @@ def main():
             f"{sum(w[0] == 'outside' for w, _ in sig)}, step by step outside "
             f"{sum(t[0] == 'outside' for _, t in sig)} of {args.seeds}"
         )
+        failures += twin_gates(args.oxfuse, work)
     for failure in failures:
         print("FAIL", failure)
     sys.exit(1 if failures else 0)
