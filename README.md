@@ -10,6 +10,7 @@
 [![docs.rs](https://img.shields.io/docsrs/oxfuse-core)](https://docs.rs/oxfuse-core)
 [![MSRV](https://img.shields.io/crates/msrv/oxfuse)](https://crates.io/crates/oxfuse)
 [![license](https://img.shields.io/crates/l/oxfuse.svg)](LICENSE)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/sara-star-quant/oxfuse/badge)](https://scorecard.dev/viewer/?uri=github.com/sara-star-quant/oxfuse)
 
 Define a small float32 graph once (JSON, or an ONNX model), type-check it, optimize it without changing a result bit, and run it on a reference CPU backend, a fast SIMD CPU backend or, optionally, a GPU through wgpu. The CPU results are the same bits on every platform it is tested on (Linux and Windows on arm64 and x86_64, macOS on arm64). Every claim has a test and a row in [docs/claims.md](docs/claims.md).
 
