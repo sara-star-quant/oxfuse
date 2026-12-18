@@ -6,6 +6,8 @@ The branch ruleset requires one check, `required`. Mutation testing, Kani, the
 semver check and the others run on the pull request but cannot block a merge (they
 are slow or path-filtered), so a red one is easy to miss. This exits 1 on any check
 that failed, was cancelled or is still running, unless it is named with --accept.
+Advisory checks (ADVISORY below, the macOS test job) are printed but never block and
+never extend --wait: hosted macOS runners are often never assigned.
 `required` itself can never be accepted away.
 
 --wait    poll until no check is pending (at most 40 minutes), then judge.
@@ -24,6 +26,7 @@ import time
 
 GATE = "required"
 PERF = "perf-ab"
+ADVISORY = ("test-macos",)
 PERF_PATHS = (
     "crates/runtime/src/cpu/",
     "crates/runtime/src/kernels.rs",
@@ -50,7 +53,7 @@ def problems(checks, accepted=()):
             if bucket != "pass":
                 found.append((label, f"the gate is {bucket}"))
             continue
-        if bucket in ("pass", "skipping"):
+        if bucket in ("pass", "skipping") or name in ADVISORY:
             continue
         if name in accepted or label in accepted:
             continue
@@ -70,7 +73,7 @@ def wait_for(fetch, sleep=time.sleep, now=time.monotonic, limit=WAIT_SECONDS, po
     start = now()
     while True:
         checks = fetch()
-        pending = any(c.get("bucket") == "pending" for c in checks)
+        pending = any(c.get("bucket") == "pending" and c.get("name") not in ADVISORY for c in checks)
         if not pending or now() - start >= limit:
             return checks
         sleep(poll)
@@ -138,6 +141,9 @@ def main(argv):
         found.append((PERF, f"touches {len(touched)} performance-sensitive file(s), first {touched[0]}; link a same-hardware A/B result, then pass --accept {PERF}"))
     for label, why in found:
         print(f"BLOCKED {label}: {why}")
+    for c in checks:
+        if c.get("name") in ADVISORY and c.get("bucket") not in ("pass", "skipping"):
+            print(f"advisory {c.get('workflow', '')}/{c.get('name')}: {c.get('bucket', '?')}")
     print(f"{'ok  ' if not found else 'FAIL'} PR {pr}, {len(checks)} checks, {len(found)} blocking, {len(accepted)} accepted by name")
     return 1 if found else 0
 
