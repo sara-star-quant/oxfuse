@@ -17,6 +17,7 @@ Oxfuse is a small, deliberately scoped project. See the [roadmap](ROADMAP.md) fo
 2. Make it pass with the smallest change, then run `just ci`.
 3. Keep one logical change per commit. Commit titles are lowercase imperative with no `type:` prefix ("fix the cycle blame for ordered nodes"). Use plain ASCII in code, comments, docs and commit messages.
 4. No performance claim without a reproducible measurement, and no claim in the README that is not backed by a test or a benchmark.
+5. Say in the pull request when AI wrote a substantial part of the change. The sign-off still means you have the right to submit it. [docs/ai-use.md](docs/ai-use.md) says how the project itself uses AI tools.
 
 ## Adding things
 
