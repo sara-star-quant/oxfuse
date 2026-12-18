@@ -31,6 +31,14 @@ class Problems(unittest.TestCase):
         got = p.problems([GATE, check("kani", "pending", "kani"), check("semver", "cancel", "semver")])
         self.assertEqual([x[0] for x in got], ["kani/kani", "semver/semver"])
 
+    def test_the_macos_job_is_advisory_whatever_its_state(self):
+        for bucket in ("fail", "pending", "cancel"):
+            self.assertEqual(p.problems([GATE, check("test-macos", bucket)]), [], bucket)
+
+    def test_a_test_job_on_another_platform_still_blocks(self):
+        got = p.problems([GATE, check("test (ubuntu-latest)", "fail")])
+        self.assertEqual(got, [("ci/test (ubuntu-latest)", "fail")])
+
     def test_a_check_can_be_accepted_by_name_or_by_workflow_and_name(self):
         red = check("diff (1)", "fail", "mutants")
         self.assertEqual(p.problems([GATE, red], ["diff (1)"]), [])
@@ -104,6 +112,12 @@ class Wait(unittest.TestCase):
         got = p.wait_for(self.fetcher([[check("t", "pass")]]), sleep=slept.append)
         self.assertEqual(got, [check("t", "pass")])
         self.assertEqual(slept, [])
+
+    def test_does_not_wait_for_the_macos_job(self):
+        slept = []
+        got = p.wait_for(self.fetcher([[check("t", "pass"), check("test-macos", "pending")]]), sleep=slept.append)
+        self.assertEqual(slept, [])
+        self.assertEqual(len(got), 2)
 
     def test_polls_until_the_pending_check_finishes(self):
         slept = []

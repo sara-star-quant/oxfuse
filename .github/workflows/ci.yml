@@ -93,11 +93,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Two arm64 runners besides the x86_64 ones: the hash sweep (`just exp-sweep`)
-        # must come out the same on all five.
-        # Set the repo variable MACOS_RUNNER (say to macos-15) to move the macOS job to
-        # another runner pool when macos-latest has no capacity; unset it to go back.
-        os: [ubuntu-latest, "${{ vars.MACOS_RUNNER || 'macos-latest' }}", windows-latest, ubuntu-24.04-arm, windows-11-arm]
+        # Four runners here and macOS in its own job below: the hash sweep
+        # (`just exp-sweep`) must come out the same on all five.
+        os: [ubuntu-latest, windows-latest, ubuntu-24.04-arm, windows-11-arm]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -112,8 +110,29 @@ jobs:
       - run: cargo run -q -p oxfuse-runtime --example optimize_and_run --locked
       - if: matrix.os == 'ubuntu-latest'
         run: just bench-check
+
+  # macOS runs the same checks but is advisory: it is not in `required`, and
+  # scripts/pre_merge.py neither waits for it nor blocks on it. Hosted macOS
+  # runners are often never assigned (GitHub capacity), and a queue of 15 minutes
+  # should not hold up a merge. Its result stays visible on every pull request and
+  # on `main`, and a release needs it green on the merged head. Set the repo
+  # variable MACOS_RUNNER (say to macos-15) to move it to another runner pool.
+  test-macos:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-latest' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: just@1.59.0
+      - run: just ci
+      - run: just test-parallel
+      - run: just exp-sweep
+      - run: cargo run -q -p oxfuse-runtime --example optimize_and_run --locked
       - name: gpu self-test report (a measurement, never a gate)
-        if: runner.os == 'macOS'
         run: |
           cargo run -q -p oxfuse --features wgpu --locked -- gpu-selftest || true
           cargo run -q -p oxfuse --features wgpu --locked -- gpu-selftest --limits downlevel || true
