@@ -136,6 +136,6 @@ The GPU backend runs on wgpu (Vulkan, Metal, DX12). It is measured on Apple sili
 
 ## Security, contributing, citing
 
-Report a vulnerability through the private channel in [SECURITY.md](SECURITY.md). Contributions are welcome under a sign-off (DCO) rule: see [CONTRIBUTING.md](CONTRIBUTING.md) for the gate (`just ci`), the oracle check and the release steps. To cite Oxfuse, use "Cite this repository" on GitHub ([CITATION.cff](CITATION.cff)).
+Report a vulnerability through the private channel in [SECURITY.md](SECURITY.md). Contributions are welcome under a sign-off (DCO) rule: see [CONTRIBUTING.md](CONTRIBUTING.md) for the gate (`just ci`), the oracle check and the release steps. [GOVERNANCE.md](GOVERNANCE.md) says who decides and what happens if the maintainer stops; [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) says how to behave and where to report. To cite Oxfuse, use "Cite this repository" on GitHub ([CITATION.cff](CITATION.cff)).
 
 Copyright 2026 SARA STAR QUANT LLC. Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

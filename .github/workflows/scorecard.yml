@@ -1,7 +1,8 @@
 name: scorecard
 
-# OpenSSF Scorecard of this repository. The result stays private (an artifact and
-# the job summary); nothing is published to the Scorecard API or a badge.
+# OpenSSF Scorecard of this repository. The result goes to the public Scorecard
+# API (the badge reads it) and an artifact. The Scorecard API rejects a publishing
+# job that has a run step, so this job holds only the approved actions.
 
 on:
   schedule:
@@ -27,16 +28,7 @@ jobs:
         with:
           results_file: scorecard.json
           results_format: json
-          publish_results: false
-      - name: print the score
-        run: |
-          python3 -I - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
-          import json
-          d = json.load(open("scorecard.json"))
-          print("Scorecard", d["score"])
-          for c in sorted(d["checks"], key=lambda c: c["score"]):
-              print(c["score"], c["name"])
-          PY
+          publish_results: true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: scorecard
