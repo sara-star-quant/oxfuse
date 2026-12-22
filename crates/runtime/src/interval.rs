@@ -210,12 +210,8 @@ fn widen(lower: f64, upper: f64, slack: f64, rel: f64, absolute: f64) -> (f64, f
 /// The element holding the largest end has no such term and is summed directly. The
 /// extra exponential and product are far inside [`softmax_slack`].
 fn sums_of_others(ends: &[f64], pivots: &[f64]) -> Vec<f64> {
-    let (top, max) = ends
-        .iter()
-        .enumerate()
-        .fold((0, f64::NEG_INFINITY), |best, (i, &x)| {
-            if x > best.1 { (i, x) } else { best }
-        });
+    let max = ends.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let top = ends.iter().position(|&x| x == max);
     let terms: Vec<f64> = ends.iter().map(|x| (x - max).exp()).collect();
     let mut after: Vec<f64> = terms
         .iter()
@@ -235,7 +231,7 @@ fn sums_of_others(ends: &[f64], pivots: &[f64]) -> Vec<f64> {
         .map(|(i, (&pivot, (&term, after)))| {
             let others = before + after;
             before += term;
-            if i == top {
+            if Some(i) == top {
                 let rest = ends.iter().enumerate().filter(|&(j, _)| j != i);
                 rest.map(|(_, x)| (x - pivot).exp()).sum()
             } else {
@@ -581,6 +577,13 @@ mod tests {
                 );
             }
         }
+    }
+
+    // Factored through the largest end this would be infinity times zero.
+    #[test]
+    fn the_largest_end_is_summed_directly() {
+        let got = sums_of_others(&[0.0, -800.0], &[-750.0, 0.0]);
+        assert_eq!(got, [(-50.0f64).exp(), 1.0]);
     }
 
     // Quadratic work on a row this long would not finish.
