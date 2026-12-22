@@ -58,26 +58,34 @@ fn read_varint(bytes: &mut &[u8]) -> Option<u64> {
 }
 
 /// Counts messages in `bytes` without allocating, stopping as soon as the
-/// count passes `budget`. Anything it cannot read is left to prost, which
-/// reports it as a decode error.
-fn count_messages(mut bytes: &[u8], msg: Msg, depth: usize, count: &mut usize, budget: usize) {
+/// count passes `budget`. Returns `false` at a group: ONNX has none, and
+/// prost would skip one and decode what follows uncounted. Anything else it
+/// cannot read is left to prost, which reports it as a decode error.
+fn count_messages(
+    mut bytes: &[u8],
+    msg: Msg,
+    depth: usize,
+    count: &mut usize,
+    budget: usize,
+) -> bool {
     // prost refuses nesting past 100; stop here and let it say so.
     if depth > 100 {
-        return;
+        return true;
     }
     while *count <= budget {
         let Some(tag) = read_varint(&mut bytes) else {
-            return;
+            return true;
         };
         let skip = match tag & 7 {
             0 => read_varint(&mut bytes).map(|_| 0),
             1 => Some(8),
             5 => Some(4),
             2 => read_varint(&mut bytes).and_then(|n| usize::try_from(n).ok()),
-            _ => return,
+            3 | 4 => return false,
+            _ => return true,
         };
         let Some(n) = skip.filter(|&n| n <= bytes.len()) else {
-            return;
+            return true;
         };
         let (body, rest) = bytes.split_at(n);
         bytes = rest;
@@ -85,11 +93,12 @@ fn count_messages(mut bytes: &[u8], msg: Msg, depth: usize, count: &mut usize, b
             && let Some(kind) = child(msg, tag >> 3)
         {
             *count += 1;
-            if !matches!(kind, Msg::Leaf) {
-                count_messages(body, kind, depth + 1, count, budget);
+            if !matches!(kind, Msg::Leaf) && !count_messages(body, kind, depth + 1, count, budget) {
+                return false;
             }
         }
     }
+    true
 }
 
 /// Decode a serialized `ModelProto`. The size cap and the message count are
@@ -104,7 +113,11 @@ pub fn decode_model(bytes: &[u8], limits: &Limits) -> Result<ModelProto, OnnxErr
     }
     let budget = limits.max_values.saturating_mul(MESSAGES_PER_VALUE);
     let mut count = 0;
-    count_messages(bytes, Msg::Model, 0, &mut count, budget);
+    if !count_messages(bytes, Msg::Model, 0, &mut count, budget) {
+        return Err(OnnxError::Decode {
+            reason: "protobuf groups are not part of ONNX".to_owned(),
+        });
+    }
     if count > budget {
         return Err(OnnxError::TooManyMessages { limit: budget });
     }

@@ -54,8 +54,14 @@ fn locate(file: &GraphFile, error: &Error) -> Option<String> {
                         .enumerate()
                         .map(|(i, d)| ("nodes", i, &d.name)),
                 );
-            let (section, index, _) = declared.filter(|(_, _, n)| *n == name).nth(1)?;
-            Some(format!("{section}[{index}].name"))
+            match declared.filter(|(_, _, n)| *n == name).nth(1) {
+                Some((section, index, _)) => Some(format!("{section}[{index}].name")),
+                None => {
+                    let mut listed = file.outputs.iter().enumerate();
+                    let second = listed.by_ref().filter(|(_, o)| *o == name).nth(1);
+                    second.map(|(k, _)| format!("outputs[{k}]"))
+                }
+            }
         }
         Error::UnknownReference { node, name } => {
             let i = node_index(node)?;
@@ -162,7 +168,11 @@ fn build_graph(file: &GraphFile, limits: &Limits) -> Result<Graph, Error> {
     }
 
     let mut outputs = Vec::with_capacity(file.outputs.len());
+    let mut listed = HashSet::new();
     for name in &file.outputs {
+        if !listed.insert(name) {
+            return Err(Error::DuplicateName { name: name.clone() });
+        }
         let id = builder
             .lookup(name)
             .ok_or_else(|| Error::UnknownOutput { name: name.clone() })?;
@@ -443,6 +453,13 @@ mod tests {
                 name: "nope".into()
             }
         );
+    }
+
+    #[test]
+    fn a_repeated_output_is_rejected_where_it_repeats() {
+        let (path, err) = located(&graph(&relu("y", "x"), r#""y","x","y""#));
+        assert_eq!(path, "outputs[2]");
+        assert_eq!(err, Error::DuplicateName { name: "y".into() });
     }
 
     #[test]

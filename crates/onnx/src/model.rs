@@ -146,7 +146,13 @@ pub fn check_model(m: ModelProto, opts: &ImportOptions) -> Result<Model, OnnxErr
         return Err(structure("graph declares no outputs"));
     }
     let mut outputs = Vec::with_capacity(g.output.len());
+    let mut listed = HashSet::new();
     for vi in &g.output {
+        if !listed.insert(vi.name.as_str()) {
+            return Err(OnnxError::Name {
+                reason: format!("graph output `{}` is listed twice", vi.name),
+            });
+        }
         if vi.name.is_empty() || !names.contains(&vi.name) {
             return Err(structure(format!(
                 "graph output `{}` is not produced by any input, initializer or node",

@@ -45,7 +45,7 @@ The report goes to standard output: for each output a line with the counts and t
 
 The run's verdict is outside if any element is outside, else unresolved if any is unresolved, else inside. The exit code is 0 only for inside. For outside and unresolved it is 1, the report is still printed to standard output, and the error line says which (`error[E114]`).
 
-A file that does not match the graph is an error with no verdict: an output of the graph that is missing, an output the graph does not have, a different shape, an output named twice, or a file that is not valid outputs JSON (`error[E115]`, `error[E111]`, `error[E113]`). NaN and infinity are not valid JSON, so a file that contains one is rejected as unreadable instead of getting a verdict.
+A file that does not match the graph is an error with no verdict: an output of the graph that is missing, an output the graph does not have, a different shape, an output named twice, a file over 1 GiB, or a file that is not valid outputs JSON (`error[E115]`, `error[E111]`, `error[E113]`). NaN and infinity are not valid JSON, so a file that contains one is rejected as unreadable instead of getting a verdict.
 
 ## Step by step: `--trace`
 

@@ -348,3 +348,29 @@ fn a_value_count_that_disagrees_with_the_shape_is_an_error() {
     let short = outputs_file("sh_short", json!([one("y", &[2], &[1.0])]));
     assert!(text(&compare(&ok, &short, &[]).stderr).contains("error[E113]"));
 }
+
+#[test]
+fn oversized_compare_files_are_refused_before_reading() {
+    // Sparse files: the length alone rejects them.
+    let sized = |tag: &str, len: u64| {
+        let path = scratch(tag);
+        fs::File::create(&path).unwrap().set_len(len).unwrap();
+        path
+    };
+    let small = outputs_file("cap-small", json!([one("y", &[1], &[1.0])]));
+    let huge = sized("cap-outputs.json", (1 << 30) + 1);
+    let out = compare(&huge, &small, &[]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out.stderr).contains("E010"), "{}", text(&out.stderr));
+
+    let record = sized("cap-record.json", (64 << 20) + 1);
+    let flags = [
+        Path::new("--manifest-a"),
+        record.as_path(),
+        Path::new("--manifest-b"),
+        record.as_path(),
+    ];
+    let out = compare(&small, &small, &flags);
+    assert!(text(&out.stderr).contains("E010"), "{}", text(&out.stderr));
+    fs::remove_file(huge).unwrap();
+}
