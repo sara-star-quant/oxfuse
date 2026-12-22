@@ -27,6 +27,8 @@ What each op computes, bit for bit where that is promised, and what is deliberat
 
 ## The GPU backend
 
+A graph with more than 10,000 values (inputs, constants and nodes) and outputs together is refused with `E010`; the CPU and reference backends take it.
+
 `WgpuBackend` (feature `wgpu`) runs the same ops on a device. The shading language does not pin down floating-point behavior the way IEEE 754 does, and the device flushes subnormal numbers to zero, so the contract is stated in tiers.
 
 **Promised.** These hold on any adapter, for the inputs named:

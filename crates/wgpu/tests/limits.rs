@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{available, bits, data, reference, run_op, tensor};
+use common::{available, bits, data, gpu, reference, run_op, tensor};
 use oxfuse_core::{Error, GraphBuilder, Limits, Op};
 use oxfuse_runtime::{Backend, Executable, Tensor};
 use oxfuse_wgpu::{
@@ -312,4 +312,42 @@ fn elementwise_ops_on_a_folded_grid_match_the_reference() {
         bits(&run_op(&backend, perm.clone(), std::slice::from_ref(&m))),
         bits(&reference(perm, std::slice::from_ref(&m)))
     );
+}
+
+// Releasing buffers costs time that grows with their number squared, and inputs,
+// constants, nodes and outputs all hold one.
+#[test]
+fn a_graph_over_the_gpu_size_cap_is_refused() {
+    if !available() {
+        return;
+    }
+    let refused = Some(Error::LimitExceeded {
+        what: "GPU backend values and outputs",
+        found: 10_001,
+        limit: 10_000,
+    });
+    let chain = |n: usize| {
+        let mut b = GraphBuilder::new(Limits::default());
+        let mut v = b.input("x", vec![1]).unwrap();
+        for i in 0..n {
+            v = b.node(&format!("n{i}"), Op::Relu, &[v]).unwrap();
+        }
+        b.finish(&[v]).unwrap()
+    };
+    assert!(gpu().compile(&chain(9_998)).is_ok());
+    assert_eq!(gpu().compile(&chain(9_999)).err(), refused);
+
+    let mut b = GraphBuilder::new(Limits::default());
+    let x = b.input("x", vec![1]).unwrap();
+    for i in 0..9_999 {
+        b.constant(&format!("c{i}"), vec![1], vec![0.0]).unwrap();
+    }
+    let constants = b.finish(&[x]).unwrap();
+    assert_eq!(gpu().compile(&constants).err(), refused);
+
+    let mut b = GraphBuilder::new(Limits::default());
+    let x = b.input("x", vec![1]).unwrap();
+    let names = (0..10_000).map(|i| (format!("o{i}"), x)).collect();
+    let outputs = b.finish_named(names).unwrap();
+    assert_eq!(gpu().compile(&outputs).err(), refused);
 }
