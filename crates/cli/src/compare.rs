@@ -5,12 +5,13 @@
 //! contract; a difference involving the GPU backend is allowed by it; anything
 //! else (a foreign runtime, no record, other versions) is unresolved.
 
+use crate::commands::read_bytes_limited;
 use crate::format::{NamedTensorFile, OutputsFile};
 use crate::manifest;
 use crate::{CliError, RunFailure};
+use oxfuse_core::Limits;
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::Path;
 
 /// Distance in representable `f32` values; `+0.0` and `-0.0` are 0 apart and
@@ -34,12 +35,16 @@ fn file_error(path: &Path, reason: impl ToString) -> CliError {
     }
 }
 
+/// An outputs file holds numbers as text, so it needs far more room than a graph.
+const MAX_OUTPUTS_BYTES: usize = 1 << 30;
+
+fn read_capped(path: &Path, max_bytes: usize) -> Result<Vec<u8>, CliError> {
+    read_bytes_limited(path, &Limits::default().with_max_file_bytes(max_bytes))
+}
+
 pub(crate) fn load_outputs(path: &Path) -> Result<BTreeMap<String, NamedTensorFile>, CliError> {
-    let text = fs::read_to_string(path).map_err(|source| CliError::Io {
-        path: path.display().to_string(),
-        source,
-    })?;
-    let file: OutputsFile = serde_json::from_str(&text).map_err(|e| file_error(path, e))?;
+    let bytes = read_capped(path, MAX_OUTPUTS_BYTES)?;
+    let file: OutputsFile = serde_json::from_slice(&bytes).map_err(|e| file_error(path, e))?;
     let mut by_name = BTreeMap::new();
     for tensor in file.outputs {
         let count = tensor
@@ -81,11 +86,8 @@ fn load_record(
         path: path.display().to_string(),
         reason,
     };
-    let text = fs::read_to_string(path).map_err(|source| CliError::Io {
-        path: path.display().to_string(),
-        source,
-    })?;
-    let doc: Value = serde_json::from_str(&text).map_err(|e| bad(e.to_string()))?;
+    let bytes = read_capped(path, Limits::default().max_file_bytes)?;
+    let doc: Value = serde_json::from_slice(&bytes).map_err(|e| bad(e.to_string()))?;
     let field = |key: &str| {
         doc[key]
             .as_str()

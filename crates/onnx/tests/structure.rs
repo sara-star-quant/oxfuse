@@ -164,12 +164,12 @@ fn graph_output_that_is_graph_input() {
     assert_eq!(m.outputs, vec!["x".to_owned()]);
 }
 
+// Each listing is a copy of the tensor, and `compare` refuses such a file.
 #[test]
-fn graph_output_listed_twice() {
+fn a_graph_output_listed_twice_is_rejected() {
     let mut g = relu_graph();
     g.output.push(g.output[0].clone());
-    let m = check_model(model(13, g), &opts()).unwrap();
-    assert_eq!(m.outputs, vec!["y".to_owned(), "y".to_owned()]);
+    assert!(name_reason(err(model(13, g))).contains("listed twice"));
 }
 
 #[test]

@@ -7,7 +7,7 @@
     oxfuse check model.onnx
     oxfuse inspect model.onnx
 
-A model with a named dimension (`N`, `batch`) needs a value for it: `--dim N=1`. A dimension without a name (what scikit-learn exports for the batch) is set by input and axis: `--dim input:0=16`; the axis form also overrides a name. The flag repeats; naming a dimension twice is an error. Without the feature, an `.onnx` file fails with `E107`. A file of many tiny messages costs far more memory than its bytes (a 16 MiB file of empty nodes peaked at 1.2 GB), so the importer counts messages before decoding and refuses more than ten per `max_values` (`E314`).
+A model with a named dimension (`N`, `batch`) needs a value for it: `--dim N=1`. A dimension without a name (what scikit-learn exports for the batch) is set by input and axis: `--dim input:0=16`; the axis form also overrides a name. The flag repeats; naming a dimension twice is an error. Without the feature, an `.onnx` file fails with `E107`. A file of many tiny messages costs far more memory than its bytes (a 16 MiB file of empty nodes peaked at 1.2 GB), so the importer counts messages before decoding and refuses more than ten per `max_values` (`E314`). Protobuf groups, which ONNX does not use, are a decode error. A graph output listed twice is an error.
 
 ## What is supported
 

@@ -3,7 +3,7 @@
 
 use crate::shape::{check_shape, checked_num_elements, infer};
 use crate::{Error, Graph, Limits, Op, Source, TensorType, Value, ValueId};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 pub struct GraphBuilder {
@@ -99,6 +99,7 @@ impl GraphBuilder {
     }
 
     pub fn finish_named(self, outputs: Vec<(String, ValueId)>) -> Result<Graph, Error> {
+        self.check_outputs(&outputs)?;
         let (output_names, outputs): (Vec<String>, Vec<ValueId>) = outputs.into_iter().unzip();
         let graph = Graph {
             values: self.values,
@@ -116,6 +117,40 @@ impl GraphBuilder {
             });
         }
         Ok(graph)
+    }
+
+    /// Every output is a tensor the caller receives, so it counts like one:
+    /// their number is capped like the values, and naming a value again adds
+    /// its elements to the total. Loaders also reject a repeated name; a
+    /// traced graph built by `conform` uses one twice.
+    fn check_outputs(&self, outputs: &[(String, ValueId)]) -> Result<(), Error> {
+        let cap = self.limits.max_values;
+        if outputs.len() > cap {
+            return Err(Error::LimitExceeded {
+                what: "outputs",
+                found: outputs.len(),
+                limit: cap,
+            });
+        }
+        let mut ids = HashSet::new();
+        let mut total = self.total_elements;
+        for (name, id) in outputs {
+            if ids.insert(id) {
+                continue;
+            }
+            let value = self.values.get(id.index());
+            let elements = value.and_then(|v| checked_num_elements(&v.ty.shape));
+            total = total.saturating_add(elements.unwrap_or(0));
+            if total > self.limits.max_total_elements {
+                return Err(Error::TensorLimit {
+                    name: name.clone(),
+                    what: "total tensor elements",
+                    found: total,
+                    limit: self.limits.max_total_elements,
+                });
+            }
+        }
+        Ok(())
     }
 
     fn push(&mut self, name: &str, ty: TensorType, source: Source) -> Result<ValueId, Error> {
@@ -168,6 +203,42 @@ mod tests {
 
     fn builder() -> GraphBuilder {
         GraphBuilder::new(Limits::default())
+    }
+
+    #[test]
+    fn each_extra_output_of_a_value_counts_against_the_total() {
+        let build = |limit| {
+            let mut b = GraphBuilder::new(Limits::default().with_max_total_elements(limit));
+            let x = b.input("x", vec![4]).unwrap();
+            let y = b.input("y", vec![1]).unwrap();
+            let names = ["a", "b", "c"].map(|n| (n.to_owned(), x));
+            b.finish_named(names.into_iter().chain([("y".to_owned(), y)]).collect())
+        };
+        assert!(build(13).is_ok());
+        assert_eq!(
+            build(12).unwrap_err(),
+            Error::TensorLimit {
+                name: "c".into(),
+                what: "total tensor elements",
+                found: 13,
+                limit: 12,
+            }
+        );
+    }
+
+    #[test]
+    fn the_output_count_is_capped_like_the_values() {
+        let mut b = GraphBuilder::new(Limits::default().with_max_values(2));
+        let x = b.input("x", vec![1]).unwrap();
+        let names = ["a", "b", "c"].map(|n| (n.to_owned(), x));
+        assert_eq!(
+            b.finish_named(names.to_vec()).unwrap_err(),
+            Error::LimitExceeded {
+                what: "outputs",
+                found: 3,
+                limit: 2,
+            }
+        );
     }
 
     #[test]

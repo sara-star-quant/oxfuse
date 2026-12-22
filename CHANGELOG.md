@@ -4,6 +4,10 @@ All notable changes. The format follows Keep a Changelog; versions follow Semant
 
 ## Unreleased
 
+- Security: a graph or ONNX model that lists one output name twice is now an error. Outputs count against `max_values` and, when a value repeats, against `max_total_elements`.
+- Security: the ONNX importer refuses protobuf groups, which skipped the message limit.
+- Security: `compare` and `conform` cap outputs files at 1 GiB and run records at 64 MiB.
+
 ## 0.11.0 - 2026-12-11
 
 - Add `scripts/public_model.py` and a page that records a public iris model checked against onnxruntime with `conform` and `analyze`; `conform_vs_ort.py` gates a seeded twin of that model.

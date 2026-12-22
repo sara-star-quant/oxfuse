@@ -363,7 +363,7 @@ fn read_limited(path: &Path, limits: &Limits) -> Result<String, CliError> {
 }
 
 #[cfg_attr(not(feature = "onnx"), allow(dead_code))]
-fn read_bytes_limited(path: &Path, limits: &Limits) -> Result<Vec<u8>, CliError> {
+pub(crate) fn read_bytes_limited(path: &Path, limits: &Limits) -> Result<Vec<u8>, CliError> {
     let io = |source| CliError::Io {
         path: path.display().to_string(),
         source,

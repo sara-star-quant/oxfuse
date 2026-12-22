@@ -344,3 +344,17 @@ fn scalar_fields_before_a_flood_do_not_hide_it() {
         );
     }
 }
+
+#[test]
+fn a_group_cannot_switch_off_the_message_count() {
+    // Field 100, start group then end group: prost skips it and reads on.
+    let group = vec![0xa3, 0x06, 0xa4, 0x06];
+    let graph = ld(7, &cat(&[ld(1, &[]), ld(1, &[])]));
+    for bytes in [cat(&[group.clone(), graph.clone()]), ld(7, &group)] {
+        match decode(&bytes) {
+            Err(OnnxError::Decode { reason }) => assert!(reason.contains("group"), "{reason}"),
+            other => panic!("expected a decode error, got {other:?}"),
+        }
+    }
+    decode(&graph).unwrap();
+}
