@@ -204,6 +204,47 @@ fn widen(lower: f64, upper: f64, slack: f64, rel: f64, absolute: f64) -> (f64, f
     )
 }
 
+/// For each `i`, the sum of `exp(ends[j] - pivots[i])` over every `j` but `i`, in linear
+/// time. The terms are taken once, relative to the largest end, and summed from both
+/// sides, so nothing is subtracted and each sum but one includes a term of exactly 1.
+/// The element holding the largest end has no such term and is summed directly. The
+/// extra exponential and product are far inside [`softmax_slack`].
+fn sums_of_others(ends: &[f64], pivots: &[f64]) -> Vec<f64> {
+    let (top, max) = ends
+        .iter()
+        .enumerate()
+        .fold((0, f64::NEG_INFINITY), |best, (i, &x)| {
+            if x > best.1 { (i, x) } else { best }
+        });
+    let terms: Vec<f64> = ends.iter().map(|x| (x - max).exp()).collect();
+    let mut after: Vec<f64> = terms
+        .iter()
+        .rev()
+        .scan(0.0, |sum, &t| {
+            let without = *sum;
+            *sum += t;
+            Some(without)
+        })
+        .collect();
+    after.reverse();
+    let mut before = 0.0;
+    pivots
+        .iter()
+        .zip(terms.iter().zip(after))
+        .enumerate()
+        .map(|(i, (&pivot, (&term, after)))| {
+            let others = before + after;
+            before += term;
+            if i == top {
+                let rest = ends.iter().enumerate().filter(|&(j, _)| j != i);
+                rest.map(|(_, x)| (x - pivot).exp()).sum()
+            } else {
+                (max - pivot).exp() * others
+            }
+        })
+        .collect()
+}
+
 fn softmax_row(row: &[Interval]) -> Vec<Interval> {
     let n = row.len();
     if row
@@ -220,16 +261,14 @@ fn softmax_row(row: &[Interval]) -> Vec<Interval> {
     let rel = softmax_row_relative(n, spread);
     let slack = softmax_slack(n);
     let absolute = softmax_absolute(n);
-    (0..n)
-        .map(|i| {
-            let others = |end: fn(&Interval) -> f64, pivot: f64| {
-                (0..n)
-                    .filter(|&j| j != i)
-                    .map(|j| (end(&row[j]) - pivot).exp())
-                    .sum::<f64>()
-            };
-            let upper = 1.0 / (1.0 + others(|x| x.lo, row[i].hi));
-            let lower = 1.0 / (1.0 + others(|x| x.hi, row[i].lo));
+    let lows: Vec<f64> = row.iter().map(|x| x.lo).collect();
+    let highs: Vec<f64> = row.iter().map(|x| x.hi).collect();
+    sums_of_others(&lows, &highs)
+        .into_iter()
+        .zip(sums_of_others(&highs, &lows))
+        .map(|(at_high, at_low)| {
+            let upper = 1.0 / (1.0 + at_high);
+            let lower = 1.0 / (1.0 + at_low);
             let (lo, hi) = widen(lower, upper, slack, rel, absolute);
             Interval::outward(lo.max(0.0), hi.min(1.0))
         })
@@ -520,6 +559,39 @@ mod tests {
         let (lo1, hi1) = (1.0 - hi0, 0.5);
         assert!(ends[1].0 <= lo1 && lo1 - ends[1].0 < 1e-5, "{ends:?}");
         assert!(ends[1].1 >= hi1 && ends[1].1 - hi1 < 1e-5, "{ends:?}");
+    }
+
+    #[test]
+    fn the_sums_of_the_other_terms_match_adding_them_one_by_one() {
+        let rows: [&[f64]; 4] = [
+            &[0.5, -3.0, 2.0, 2.0, -0.25, 1.5],
+            &[-800.0, 0.0, -800.0],
+            &[90.0, -90.0, 0.0, 89.5],
+            &[1.0, 1.0],
+        ];
+        for ends in rows {
+            let pivots: Vec<f64> = ends.iter().rev().map(|x| x + 0.75).collect();
+            let got = sums_of_others(ends, &pivots);
+            for (i, (&got, &pivot)) in got.iter().zip(&pivots).enumerate() {
+                let others = ends.iter().enumerate().filter(|&(j, _)| j != i);
+                let want: f64 = others.map(|(_, x)| (x - pivot).exp()).sum();
+                assert!(
+                    got == want || (got - want).abs() <= want * 8.0 * f64::EPSILON,
+                    "{ends:?} element {i}: {got} vs {want}"
+                );
+            }
+        }
+    }
+
+    // Quadratic work on a row this long would not finish.
+    #[test]
+    fn a_long_softmax_row_is_bounded_in_one_pass() {
+        let row = vec![(0.0, 1.0); 1 << 20];
+        let ends = softmax_ends(&row);
+        assert!(
+            ends.iter()
+                .all(|&(lo, hi)| 0.0 < lo && lo < hi && hi < 1e-5)
+        );
     }
 
     #[test]

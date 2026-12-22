@@ -4,6 +4,8 @@ All notable changes. The format follows Keep a Changelog; versions follow Semant
 
 ## Unreleased
 
+- Security: `analyze` and `conform` bound a `Softmax` row in linear time; the work grew with the square of the row length.
+
 - Security: a graph or ONNX model that lists one output name twice is now an error. Outputs count against `max_values` and, when a value repeats, against `max_total_elements`.
 - Security: the ONNX importer refuses protobuf groups, which skipped the message limit.
 - Security: the ONNX importer bounds the memory a small model can take. Value names are at most 1024 bytes, repeated strings count against the message limit, tensor rank and `Reshape` shapes are checked first and `Identity` no longer copies int64 data.
