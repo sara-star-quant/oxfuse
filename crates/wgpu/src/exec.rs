@@ -43,6 +43,11 @@ pub struct WgpuBackend {
     cfg: KernelConfig,
 }
 
+/// Most values and outputs together that one graph may have on this backend. Each holds
+/// its own buffers, and wgpu releases a buffer by walking all live ones, so the cost grows
+/// with the square of their number.
+const MAX_GRAPH_SIZE: usize = 10_000;
+
 impl WgpuBackend {
     /// Fails with `Error::Backend` when there is no adapter.
     pub fn new() -> Result<Self, Error> {
@@ -70,6 +75,14 @@ impl WgpuBackend {
 
     /// Like `Backend::compile`, keeping the device API (`upload`, `run_device`, `download`).
     pub fn compile_device(&self, graph: &Graph) -> Result<WgpuExecutable, Error> {
+        let size = graph.values().len() + graph.outputs().len();
+        if size > MAX_GRAPH_SIZE {
+            return Err(Error::LimitExceeded {
+                what: "GPU backend values and outputs",
+                found: size,
+                limit: MAX_GRAPH_SIZE,
+            });
+        }
         WgpuExecutable::build(Arc::clone(&self.ctx), self.cfg, Plan::build(graph))
     }
 }
