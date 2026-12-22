@@ -6,6 +6,7 @@ All notable changes. The format follows Keep a Changelog; versions follow Semant
 
 - Security: a graph or ONNX model that lists one output name twice is now an error. Outputs count against `max_values` and, when a value repeats, against `max_total_elements`.
 - Security: the ONNX importer refuses protobuf groups, which skipped the message limit.
+- Security: the ONNX importer bounds the memory a small model can take. Value names are at most 1024 bytes, repeated strings count against the message limit, tensor rank and `Reshape` shapes are checked first and `Identity` no longer copies int64 data.
 - Security: `compare` and `conform` cap outputs files at 1 GiB and run records at 64 MiB.
 
 ## 0.11.0 - 2026-12-11

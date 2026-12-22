@@ -358,3 +358,18 @@ fn a_group_cannot_switch_off_the_message_count() {
     }
     decode(&graph).unwrap();
 }
+
+#[test]
+fn repeated_strings_count_against_the_message_budget() {
+    let limits = Limits::default().with_max_values(1);
+    let node_inputs = |n: usize| ld(7, &ld(1, &vec![ld(1, &[]); n].concat()));
+    let external = |n: usize| ld(7, &ld(5, &vec![ld(13, &[]); n].concat()));
+    for model in [node_inputs, external] {
+        // Ten messages per value: the graph, its one child and eight entries.
+        decode_model(&model(8), &limits).unwrap();
+        assert!(matches!(
+            decode_model(&model(9), &limits),
+            Err(OnnxError::TooManyMessages { limit: 10 })
+        ));
+    }
+}

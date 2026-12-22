@@ -493,3 +493,20 @@ fn shadowed_input_with_an_unbound_named_dimension_is_fine() {
     );
     check_model(model(13, g), &opts()).unwrap();
 }
+
+// Derived names such as `{out}.fold1` copy the name once per step.
+#[test]
+fn a_value_name_over_the_length_cap_is_rejected() {
+    let at = "n".repeat(1024);
+    let over = "n".repeat(1025);
+    for (name, ok) in [(at, true), (over, false)] {
+        let mut g = relu_graph();
+        g.node[0].output[0].clone_from(&name);
+        g.output[0].name = name;
+        let got = check_model(model(13, g), &opts());
+        match ok {
+            true => assert!(got.is_ok()),
+            false => assert!(name_reason(got.unwrap_err()).contains("maximum is 1024")),
+        }
+    }
+}

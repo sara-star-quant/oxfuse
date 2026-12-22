@@ -80,7 +80,14 @@ fn i64_from_le(b: &[u8]) -> Option<i64> {
 /// the tensor cap, so no product can wrap and nothing is allocated for an
 /// oversize shape.
 fn read_dims(t: &TensorProto, limits: &Limits) -> Result<(Vec<usize>, usize), String> {
-    let mut dims = Vec::with_capacity(t.dims.len().min(limits.max_rank + 1));
+    if t.dims.len() > limits.max_rank {
+        return Err(format!(
+            "tensor rank {} is over the limit, maximum is {}",
+            t.dims.len(),
+            limits.max_rank
+        ));
+    }
+    let mut dims = Vec::with_capacity(t.dims.len());
     let mut count: u64 = 1;
     for &d in &t.dims {
         let d = u64::try_from(d).map_err(|_| format!("negative dimension {d}"))?;
