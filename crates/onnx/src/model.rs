@@ -9,6 +9,9 @@ use crate::{
 };
 use std::collections::{HashMap, HashSet};
 
+/// Longest value name. Derived names such as `{out}.fold1` copy it per step.
+const MAX_NAME_BYTES: usize = 1024;
+
 /// Opsets this importer is tested against (default domain, inclusive).
 pub const OPSET_RANGE: std::ops::RangeInclusive<i64> = 13..=21;
 
@@ -225,6 +228,15 @@ impl Names {
     }
 
     fn define(&mut self, name: &str, place: impl FnOnce() -> String) -> Result<String, OnnxError> {
+        if name.len() > MAX_NAME_BYTES {
+            return Err(OnnxError::Name {
+                reason: format!(
+                    "{} has a value name of {} bytes, maximum is {MAX_NAME_BYTES}",
+                    place(),
+                    name.len()
+                ),
+            });
+        }
         let name = if name.is_empty() {
             format!("v{}", self.ordinal)
         } else {

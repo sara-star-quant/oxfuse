@@ -334,3 +334,27 @@ fn perm_attribute_follows_its_type_or_its_content() {
     // Untyped and empty: no value at all.
     assert!(shape_reason(transpose_with(0, &[])).contains("no value"));
 }
+
+#[test]
+fn a_reshape_shape_longer_than_the_rank_limit_is_rejected_before_resolving() {
+    let g = graph(
+        vec![input("x", &[2])],
+        vec![init_i64("s", &[1; 9])],
+        vec![node("Reshape", &["x", "s"], &["y"])],
+        &["y"],
+    );
+    let e = load(&model(13, g)).unwrap_err().to_string();
+    assert!(e.contains("9 entries") && e.contains("maximum is 8"), "{e}");
+}
+
+#[test]
+fn an_initializer_of_too_high_rank_is_rejected_even_unused() {
+    let g = graph(
+        vec![input("x", &[2])],
+        vec![init("w", &[1; 9], &[1.0])],
+        vec![node("Relu", &["x"], &["y"])],
+        &["y"],
+    );
+    let e = load(&model(13, g)).unwrap_err().to_string();
+    assert!(e.contains("rank 9") && e.contains("maximum is 8"), "{e}");
+}

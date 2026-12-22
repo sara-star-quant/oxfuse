@@ -20,8 +20,9 @@ enum Msg {
     Type,
     TensorType,
     Shape,
-    /// Counted but never entered: tensors and the rest hold only scalars,
-    /// packed arrays and bytes, or are skipped by the importer.
+    Tensor,
+    /// Counted but never entered: the rest hold only scalars, packed arrays
+    /// and bytes, or are skipped by the importer.
     Leaf,
 }
 
@@ -31,10 +32,13 @@ fn child(msg: Msg, field: u64) -> Option<Msg> {
         (Msg::Model, 7) => Msg::Graph,
         (Msg::Model, 8) => Msg::Leaf,
         (Msg::Graph, 1) => Msg::Node,
-        (Msg::Graph, 5 | 15) => Msg::Leaf,
+        (Msg::Graph, 5) => Msg::Tensor,
+        (Msg::Graph, 15) => Msg::Leaf,
         (Msg::Graph, 11 | 12) => Msg::Value,
         (Msg::Node, 5) => Msg::Attribute,
-        (Msg::Attribute, 5) => Msg::Leaf,
+        (Msg::Attribute, 5) => Msg::Tensor,
+        // Repeated strings and entries: prost allocates for each, so they count.
+        (Msg::Node, 1 | 2) | (Msg::Tensor, 6 | 13) => Msg::Leaf,
         (Msg::Attribute, 6) => Msg::Graph,
         (Msg::Value, 2) => Msg::Type,
         (Msg::Type, 1) => Msg::TensorType,

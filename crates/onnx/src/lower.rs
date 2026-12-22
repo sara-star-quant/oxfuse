@@ -17,7 +17,11 @@ use std::{collections::HashMap, sync::Arc};
 #[derive(Clone)]
 enum Val {
     Tensor(T),
-    Ints { dims: Vec<usize>, data: Vec<i64> },
+    /// Shared, because `Identity` and `Dropout` alias it under new names.
+    Ints {
+        dims: Arc<[usize]>,
+        data: Arc<[i64]>,
+    },
 }
 
 #[derive(Clone)]
@@ -34,11 +38,9 @@ pub fn lower(model: Model, opts: &ImportOptions) -> Result<Graph, OnnxError> {
         opts,
         values: HashMap::new(),
         initializers: model.initializers.into_iter().collect(),
-        total: 0,
     };
     for (name, shape) in &model.inputs {
         let id = cx.b.input(name, shape.clone())?;
-        cx.total = cx.total.saturating_add(shape.iter().product::<usize>());
         cx.values.insert(
             name.clone(),
             Val::Tensor(T {
@@ -66,9 +68,6 @@ struct Cx<'a> {
     /// Initializers not yet turned into IR constants (they are created on
     /// first use, so an unused one never reaches the graph).
     initializers: HashMap<String, Dense>,
-    /// Elements of every IR value created so far, to check expansions
-    /// against `max_total_elements` before they allocate.
-    total: usize,
 }
 
 fn shape_err(node: &Node, reason: impl Into<String>) -> OnnxError {
@@ -93,14 +92,16 @@ impl Cx<'_> {
             Dense::F32 { dims, data } => {
                 let data: Arc<[f32]> = data.into();
                 let id = self.b.constant_shared(name, dims.clone(), data.clone())?;
-                self.total = self.total.saturating_add(data.len());
                 Val::Tensor(T {
                     id,
                     shape: dims,
                     data: Some(data),
                 })
             }
-            Dense::I64 { dims, data } => Val::Ints { dims, data },
+            Dense::I64 { dims, data } => Val::Ints {
+                dims: dims.into(),
+                data: data.into(),
+            },
         };
         self.values.insert(name.to_owned(), val.clone());
         Ok(val)
@@ -124,7 +125,6 @@ impl Cx<'_> {
     fn emit(&mut self, name: &str, op: Op, args: &[&T], shape: Vec<usize>) -> Result<T, OnnxError> {
         let ids: Vec<ValueId> = args.iter().map(|t| t.id).collect();
         let id = self.b.node(name, op, &ids)?;
-        self.total = self.total.saturating_add(shape.iter().product::<usize>());
         Ok(T {
             id,
             shape,
@@ -445,6 +445,16 @@ impl Cx<'_> {
                 ));
             }
         };
+        let max_rank = self.opts.limits.max_rank;
+        if spec.len() > max_rank {
+            return Err(shape_err(
+                n,
+                format!(
+                    "Reshape shape has {} entries, maximum is {max_rank}",
+                    spec.len()
+                ),
+            ));
+        }
         let target = resolve_reshape(n, &x.shape, &spec, allowzero)?;
         let y = self.emit(
             out,
@@ -542,7 +552,6 @@ impl Cx<'_> {
     fn scalar(&mut self, name: &str, v: f32) -> Result<T, OnnxError> {
         let data: Arc<[f32]> = vec![v].into();
         let id = self.b.constant_shared(name, vec![], data.clone())?;
-        self.total = self.total.saturating_add(1);
         Ok(T {
             id,
             shape: vec![],
@@ -553,7 +562,6 @@ impl Cx<'_> {
     fn weights(&mut self, name: &str, shape: Vec<usize>, data: Vec<f32>) -> Result<T, OnnxError> {
         let data: Arc<[f32]> = data.into();
         let id = self.b.constant_shared(name, shape.clone(), data.clone())?;
-        self.total = self.total.saturating_add(data.len());
         Ok(T {
             id,
             shape,
