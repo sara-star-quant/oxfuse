@@ -1,6 +1,6 @@
 //! Typed tensor-graph IR: types, shape inference, builder and verifier, plus
-//! the exact optimization passes (constant folding, common-subexpression
-//! elimination, dead-code elimination).
+//! the exact optimization passes (constant folding, layout elision,
+//! common-subexpression elimination, dead-code elimination).
 //!
 //! Part of [oxfuse](https://github.com/sara-star-quant/oxfuse), a small tensor
 //! graph compiler whose CPU backends return identical bits. Start here to
@@ -22,7 +22,7 @@
 //! # }
 //! ```
 //!
-//! Not for: general ML work. The op set is twelve float32 ops.
+//! Not for: general ML work. The op set is thirteen float32 ops.
 #![deny(
     clippy::indexing_slicing,
     clippy::unwrap_used,

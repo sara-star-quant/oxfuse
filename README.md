@@ -12,9 +12,9 @@
 [![license](https://img.shields.io/crates/l/oxfuse.svg)](LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/sara-star-quant/oxfuse/badge)](https://scorecard.dev/viewer/?uri=github.com/sara-star-quant/oxfuse)
 
-Define a small float32 graph once (JSON, or an ONNX model), type-check it, optimize it without changing a result bit, and run it on a reference CPU backend, a fast SIMD CPU backend or, optionally, a GPU through wgpu. The CPU results are the same bits on every platform it is tested on (Linux and Windows on arm64 and x86_64, macOS on arm64). Every claim has a test and a row in [docs/claims.md](docs/claims.md).
+Define a small float32 graph once (JSON, or an ONNX model), type-check it, optimize it without changing a result bit and run it on a reference CPU backend, a fast SIMD CPU backend or, optionally, a GPU through wgpu. The CPU results are the same bits on every tested platform (Linux and Windows on arm64 and x86_64, macOS on arm64). Every claim has a test and a row in [docs/claims.md](docs/claims.md).
 
-> **Status: experimental.** Twelve float32 operators plus a small ONNX subset. Not for production inference, large models or training. [Who it is for, and who it is not](docs/use-cases.md).
+> **Status: experimental.** Thirteen float32 operators plus a small ONNX subset. Not for production inference, large models or training. [Who it is for, and who it is not](docs/use-cases.md).
 
 ## A first run
 
@@ -24,7 +24,7 @@ git clone https://github.com/sara-star-quant/oxfuse && cd oxfuse
 oxfuse run examples/tiny_mlp.json --inputs examples/tiny_mlp.inputs.json --backend cpu
 ```
 
-No Rust toolchain? Each [release](https://github.com/sara-star-quant/oxfuse/releases) has prebuilt binaries (ONNX and GPU on) for the five platforms below, with `SHA256SUMS`. Check one with `shasum -c SHA256SUMS` and `gh attestation verify FILE --repo sara-star-quant/oxfuse`. As a library, depend on `oxfuse-core` and `oxfuse-runtime`, plus `oxfuse-wgpu` for the GPU backend and `oxfuse-onnx` for ONNX import.
+No Rust toolchain? Each [release](https://github.com/sara-star-quant/oxfuse/releases) has prebuilt binaries (ONNX and GPU on) for the five platforms below, with `SHA256SUMS`. Check one with `shasum -a 256 -c SHA256SUMS --ignore-missing` and `gh attestation verify FILE --repo sara-star-quant/oxfuse`. As a library, depend on `oxfuse-core` and `oxfuse-runtime`, plus `oxfuse-wgpu` for the GPU backend and `oxfuse-onnx` for ONNX import.
 
 A graph is named inputs, constants and nodes. This one is `relu(x @ w + b)` (`examples/tiny_mlp.json`):
 
@@ -55,7 +55,7 @@ Errors carry a code and a location: ``error[E017]: node `y`: MatMul: inner dimen
 | You want | Command |
 |---|---|
 | Golden outputs for a test suite: the fast backend must match the reference byte for byte | `oxfuse run g.json --inputs i.json --backend reference > golden.json`, then `--backend cpu > out.json`, then `cmp` |
-| A record of a run, and a verdict on a difference | `oxfuse run ... --manifest run.json`, then `oxfuse compare golden.json out.json` ([docs/manifest.md](docs/manifest.md)) |
+| A record of a run plus a verdict on a difference | `oxfuse run ... --manifest run.json`, then `oxfuse compare golden.json out.json` ([docs/manifest.md](docs/manifest.md)) |
 | A bound on how far each output is from the exact result | `oxfuse analyze g.json --inputs i.json` ([docs/analysis.md](docs/analysis.md)) |
 | To check another runtime's outputs against the exact result and the reference arithmetic, with no tolerance | `oxfuse conform out.json --graph g.json --inputs i.json` ([docs/conform.md](docs/conform.md)) |
 | To see the conformance check on a model someone else published | [docs/public-model.md](docs/public-model.md) |
@@ -67,9 +67,9 @@ Errors carry a code and a location: ``error[E017]: node `y`: MatMul: inner dimen
 
 ## The contract
 
-- **Same bits on the tested platforms.** `MatMul` is one fused multiply-add per step in ascending `k`, and `Sigmoid` uses an `exp` written for this project. The reference and the fast CPU backend agree bit for bit on x86 and ARM, at any SIMD level and thread count. A NaN's sign and payload are the one thing IEEE 754 leaves to the hardware.
+- **Same bits on the tested platforms.** `MatMul` is one fused multiply-add per step in ascending `k`. `Sigmoid` uses an `exp` written for this project. The reference and the fast CPU backend agree bit for bit on x86 and ARM, at any SIMD level and thread count. A NaN's sign and payload are the one thing IEEE 754 leaves to the hardware.
 - **Exact optimizer.** Four passes (constant folding, layout elision, common-subexpression elimination, dead-code elimination) never change an output bit, infinity and signed zero included.
-- **A GPU is measured, not trusted.** `MatMul` matches the reference bit for bit on the devices that fuse the same way and were measured (Apple silicon through Metal, and a Tesla T4; the chips are listed in [docs/adapters.md](docs/adapters.md)); every other op has a documented bound, and `oxfuse gpu-selftest` measures any adapter.
+- **A GPU is measured, not trusted.** `MatMul` matches the reference bit for bit on the measured devices that fuse the same way (Apple silicon through Metal and a Tesla T4; [docs/adapters.md](docs/adapters.md) lists the chips); every other op has a documented bound. `oxfuse gpu-selftest` measures any adapter.
 - **Malformed input is rejected, not guessed.** Every error has a stable code and the JSON path of the offender; sizes and element counts are bounded before anything is allocated.
 
 The precise rules are in [docs/semantics.md](docs/semantics.md).
@@ -79,17 +79,17 @@ The precise rules are in [docs/semantics.md](docs/semantics.md).
 | Property | How it is established |
 |---|---|
 | Correct against an independent implementation | NumPy float64 oracle, seeded random corpus plus all examples |
-| `MatMul` and `Sigmoid` return the same bits on the tested platforms | One fused multiply-add per matmul step, an `exp` of our own, and a hash of all 2^32 `exp` and `Sigmoid` outputs that macOS, Linux and Windows CI each reproduce |
+| `MatMul` and `Sigmoid` return the same bits on the tested platforms | One fused multiply-add per matmul step, an `exp` of our own plus a hash of all 2^32 `exp` and `Sigmoid` outputs that macOS, Linux and Windows CI each reproduce |
 | Fast backend equals reference, bit for bit (all NaNs count as one value) | Contract tests, random-graph tests, differential fuzzing on arm64 and x86_64 |
 | Optimizations are exact, including infinity, signed zero and where NaNs appear | Equivalence tests with and without passes |
 | Tests detect real defects | cargo-mutants: the tests stopped every viable mutant of the CPU-side crates in the last full run, reproduced by parallel CI shards (counts and date in the linked page); the GPU crate is mutation-tested locally on a real adapter ([docs/mutation-testing.md](docs/mutation-testing.md)) |
 | Line coverage | cargo-llvm-cov in CI, library code only; it says what the tests run, mutation testing says how well they check it |
-| Hostile input is handled | Loader fuzzing, bounded allocation, 3.07M generated graphs compared across backends with no divergence |
+| Hostile input is handled | Loader fuzzing, bounded allocation, 3.07M generated graphs compared across backends with no divergence (run of 2026-10-20) |
 | GPU backend: exact where IEEE allows, bounded elsewhere | Relu bit-exact on all 2^32 inputs; MatMul bit-identical to the reference on the Apple silicon GPUs and the Tesla T4 measured so far (inside the float64 bound on any adapter); Sigmoid inside a measured ulp bound; a CPU model of every kernel grid; Kani bounded model checking of the dispatch fold and the matmul, transpose, permute and broadcast index arithmetic (bounded sizes, not a proof of the whole backend) |
 | ONNX models run correctly | 20 fixtures checked against onnxruntime and the `onnx` reference evaluator, bit-exact except the `Sigmoid` and `Softmax` models; importer fuzzing ([docs/onnx.md](docs/onnx.md)) |
 | Builds on Rust 1.89 or newer | MSRV job in CI |
 
-Every claim maps to a row and a reproduction command in [docs/claims.md](docs/claims.md). Measured speeds, with machine and commands, are in [docs/benchmarks.md](docs/benchmarks.md). On a 512x512 matmul the single-threaded fast backend runs at 0.77x of `ndarray`'s speed (3.6x with threads), and one row against a 784x10 weight runs at 3.4x `ndarray`'s speed. A 784-256-10 classifier with a bias after each product runs at 3.9x `ndarray`'s speed at batch 1, 0.97x at batch 8 and 0.70x at batch 32 (0.85x with threads), all on the recorded machine.
+Every claim maps to a row and a reproduction command in [docs/claims.md](docs/claims.md). Measured speeds, with machine and commands, are in [docs/benchmarks.md](docs/benchmarks.md). On a 512x512 matmul the single-threaded fast backend runs at 0.77x of `ndarray`'s speed (3.6x with threads), while one row against a 784x10 weight runs at 3.4x `ndarray`'s speed. A 784-256-10 classifier with a bias after each product runs at 3.9x `ndarray`'s speed at batch 1, 0.97x at batch 8 and 0.70x at batch 32 (0.85x with threads), all on the recorded machine.
 
 ## Scope
 
@@ -98,7 +98,7 @@ Every claim maps to a row and a reproduction command in [docs/claims.md](docs/cl
 | `Relu` | 1 | none | `x > 0 ? x : 0`, NaN propagates |
 | `Sigmoid` | 1 | none | `1 / (1 + exp(-x))` in `f32` |
 | `Softmax` | 1 | `axis` | `exp(x - max) / sum` along `axis`, sum in ascending index order, same shape |
-| `Add` | 2 | none | NumPy broadcasting: trailing dimensions are aligned, and a dimension of 1 (or a missing one) stretches |
+| `Add` | 2 | none | NumPy broadcasting: trailing dimensions are aligned, while a dimension of 1 (or a missing one) stretches |
 | `Mul` | 2 | none | as `Add` |
 | `Sub` | 2 | none | as `Add`; first minus second |
 | `Div` | 2 | none | as `Add`; first divided by second |
@@ -115,7 +115,7 @@ For production inference, large models, training or speed-critical CPU work, use
 
 ## Platforms
 
-Every pull request runs the full test suite, the threaded tests and the sweep that hashes all 2^32 `exp` and `Sigmoid` inputs on five platforms, and the hash must come out the same on all of them:
+Every pull request runs the full test suite, the threaded tests and the sweep that hashes all 2^32 `exp` and `Sigmoid` inputs on five platforms. The hash must come out the same on all of them. The macOS job does not block a merge; a release needs it green.
 
 | OS | Architecture | CI runner |
 |---|---|---|

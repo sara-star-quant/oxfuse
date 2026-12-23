@@ -32,7 +32,7 @@ Two runtimes can run the same model and disagree in the last bits of a result. A
 ## Production, in a narrow sense
 
 - **Regression and audit tests.** Keep golden outputs for a small model in the repository and fail a build when any bit moves: run `--backend reference` once, then `cmp` against `--backend cpu` or against the output of a new release.
-- **A check on other stacks.** Run the same ONNX model on Oxfuse and on another runtime, then `compare` the outputs. Oxfuse reads float32 models built from a small operator subset ([onnx.md](onnx.md), 14 fixtures checked against onnxruntime and the `onnx` reference evaluator).
+- **A check on other stacks.** Run the same ONNX model on Oxfuse and on another runtime, then `compare` the outputs. Oxfuse reads float32 models built from a small operator subset ([onnx.md](onnx.md), 20 fixtures checked against onnxruntime and the `onnx` reference evaluator).
 - **Small exact models where the bits matter more than the speed.** On the recorded machine the fast backend is about as fast as `ndarray` for small products and ahead of it at batch 1 ([benchmarks.md](benchmarks.md)). That is not a claim about your hardware, and large models need a real inference engine.
 
 ## What the fixed order costs
@@ -50,11 +50,11 @@ The hosted rows are one run of the weekly `bench-trend` workflow on 2026-11-11 a
 
 ## What it is not
 
-Not an inference server, not for training, not for large models, and not for speed-critical CPU work. The operator set is twelve float32 ops plus a small ONNX subset, with NumPy broadcasting in `Add`, `Mul`, `Sub`, `Div`, `Min` and `Max` only and no batched `MatMul`. For those jobs use ONNX Runtime (through `ort`), `tract`, `candle` or `burn`; [comparison.md](comparison.md) quotes what each says about itself.
+Not an inference server, not for training, not for large models, and not for speed-critical CPU work. The operator set is thirteen float32 ops plus a small ONNX subset, with NumPy broadcasting in `Add`, `Mul`, `Sub`, `Div`, `Min` and `Max` only and no batched `MatMul`. For those jobs use ONNX Runtime (through `ort`), `tract`, `candle` or `burn`; [comparison.md](comparison.md) quotes what each says about itself.
 
 ## What would have to change
 
-Batched `MatMul`, more operators, and a stable API (the crates are at 0.7, and a minor version can break). The order and the evidence for each step are in the [roadmap](../ROADMAP.md); there are no dates.
+Batched `MatMul`, more operators, and a stable API (the crates are below 1.0, and a minor version can break). The order and the evidence for each step are in the [roadmap](../ROADMAP.md); there are no dates.
 
 ## Try it
 
