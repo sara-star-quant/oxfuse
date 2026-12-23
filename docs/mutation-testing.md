@@ -4,17 +4,17 @@
 
 ## Result
 
-CPU-side crates, full run of every shard in CI on 2026-12-07 (run 47885687311, `ubuntu-latest`, the 0.9.1 release tree):
+CPU-side crates, full run of every shard in CI on 2026-12-22 (run 51182175386, `ubuntu-latest`, the 0.11.1 code):
 
 | Shard | Mutants | Caught | Timed out (counts as caught) | Unviable (do not compile) | Missed |
 |---|---|---|---|---|---|
-| core | 220 | 186 | 0 | 34 | 0 |
-| runtime (12 sub-shards) | 1190 | 1131 | 2 | 57 | 0 |
-| cli | 270 | 225 | 6 | 39 | 0 |
-| onnx | 293 | 273 | 2 | 18 | 0 |
-| **Total** | **1973** | **1815** | **10** | **148** | **0** |
+| core | 231 | 193 | 4 | 34 | 0 |
+| runtime (12 sub-shards) | 1332 | 1270 | 3 | 59 | 0 |
+| cli | 288 | 241 | 6 | 41 | 0 |
+| onnx | 342 | 318 | 5 | 19 | 0 |
+| **Total** | **2193** | **2022** | **18** | **153** | **0** |
 
-All 1825 mutants that compile were stopped. The twelve runtime sub-shards add up to the 1190 mutants `cargo mutants --list` reports for the package with the `parallel` feature; check that sum whenever the shard count changes (shards are numbered from 0, and a skipped shard looks like a smaller total).
+All 2040 mutants that compile were stopped. The twelve runtime sub-shards add up to the 1332 mutants `cargo mutants --list` reports for the package with the `parallel` feature; check that sum whenever the shard count changes (shards are numbered from 0, and a skipped shard looks like a smaller total).
 
 GPU crate, run locally on an Apple M1 Pro (Metal) because it needs a real adapter. It has 624 mutants since the Kani-only file `proofs.rs` is excluded (`.cargo/mutants.toml`). It ran in three passes on 2026-10-23, each on the code of that moment:
 
@@ -32,8 +32,8 @@ A shard is one `cargo mutants` run over one package, with the tests that cover i
 
 | Shard | Recipe | Mutates | Notes |
 |---|---|---|---|
-| core | `just mutants-core` | `crates/core` | 220 mutants take almost two hours on a hosted runner: CI splits it into 2 sub-shards (`--shard 0/2` and `1/2`) |
-| runtime | `just mutants-runtime` | `crates/runtime`, including the SIMD kernels and `math.rs`; built with the `parallel` feature so the threaded code is compiled | 1190 mutants at about 90 s each on a hosted runner: CI splits it into 12 sub-shards (`--shard k/12`) that run in parallel |
+| core | `just mutants-core` | `crates/core` | 231 mutants take almost two hours on a hosted runner: CI splits it into 2 sub-shards (`--shard 0/2` and `1/2`) |
+| runtime | `just mutants-runtime` | `crates/runtime`, including the SIMD kernels and `math.rs`; built with the `parallel` feature so the threaded code is compiled | 1332 mutants at about 90 s each on a hosted runner: CI splits it into 12 sub-shards (`--shard k/12`) that run in parallel |
 | cli | `just mutants-cli` | `crates/cli`, built with `wgpu` and `onnx` | runs with an adapter (software Vulkan in CI) |
 | onnx | `just mutants-onnx` | `crates/onnx` | tested by its own package only |
 | wgpu | `just mutants-wgpu` | `crates/wgpu` | 634 mutants, about 100 minutes on an M1 Pro; needs a real adapter, so it runs locally and, for the changed lines only, in the pull request job on software Vulkan |
