@@ -1,11 +1,9 @@
 name: platforms
 
 # Platforms outside the per-change matrix, on free hosted runners, with public logs.
-# Run it by hand; a change to this file runs it too.
+# Run it by hand: hosted Intel Macs are slow and often drop.
 on:
   workflow_dispatch:
-  pull_request:
-    paths: [.github/workflows/platforms.yml]
 
 permissions:
   contents: read
