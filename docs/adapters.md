@@ -32,6 +32,8 @@ Open an issue with the output and the operating system and driver version. A rep
 
 ## Trying a card you do not have
 
+The [public T4 notebook](https://www.kaggle.com/code/ssq999/oxfuse-release-selftest) downloads the 0.11.1 Linux binary, checks its SHA-256 and runs the self-test. Copy it and run it again.
+
 A free notebook with an NVIDIA GPU (Kaggle or Colab; the account needs to be verified for GPU and internet access) works for a quick run. These are the steps that produced the Tesla T4 row, on Ubuntu 24.04 as root:
 
     apt-get update && apt-get install -y vulkan-tools libvulkan1 build-essential pkg-config curl
