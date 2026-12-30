@@ -125,7 +125,7 @@ Every pull request that changes code runs the tests, the threaded tests and the 
 | Windows | x86_64 | `windows-latest` |
 | Windows | arm64 | `windows-11-arm` |
 
-It needs Rust 1.89 or newer. Not tested: macOS on Intel, 32-bit targets, big-endian targets, WebAssembly. The optional GPU backend is measured on the adapters in [docs/adapters.md](docs/adapters.md), not on every CI platform.
+It needs Rust 1.89 or newer. macOS on Intel passes the same checks in a [manual workflow](.github/workflows/platforms.yml), not on every pull request. Not tested: 32-bit targets, big-endian targets, WebAssembly. The optional GPU backend is measured on the adapters in [docs/adapters.md](docs/adapters.md), not on every CI platform.
 
 ## GPUs
 
