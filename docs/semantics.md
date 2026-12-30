@@ -29,7 +29,7 @@ What each op computes, bit for bit where that is promised, and what is deliberat
 
 A graph with more than 10,000 values (inputs, constants and nodes) and outputs together is refused with `E010`; the CPU and reference backends take it.
 
-`WgpuBackend` (feature `wgpu`) runs the same ops on a device. The shading language does not pin down floating-point behavior the way IEEE 754 does, and the device flushes subnormal numbers to zero, so the contract is stated in tiers.
+`WgpuBackend` (feature `wgpu`) runs the same ops on a device, except `Softmax`, which it refuses when it compiles the graph. The shading language does not pin down floating-point behavior the way IEEE 754 does, and the device flushes subnormal numbers to zero, so the contract is stated in tiers.
 
 On macOS, `wgpu` 31 does not report a command buffer that Metal aborts (a GPU timeout, memory pressure): the run returns normally and what it should have written reads as zeros ([gfx-rs/wgpu#9545](https://github.com/gfx-rs/wgpu/issues/9545)). Check a result that matters against `--backend cpu`.
 

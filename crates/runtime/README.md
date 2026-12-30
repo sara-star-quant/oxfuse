@@ -2,7 +2,7 @@
 
 Part of [oxfuse](https://github.com/sara-star-quant/oxfuse), a small tensor graph compiler in Rust. Start with the [repository README](https://github.com/sara-star-quant/oxfuse#readme) if you landed here from a search.
 
-Tensors, execution plans and the CPU backends for [oxfuse](https://github.com/sara-star-quant/oxfuse) graphs: a reference backend and a fast backend that returns the same bits on the tested platforms. The fast matmul and `Sigmoid` run on SIMD vectors picked at run time (AVX2 or AVX-512 on x86, NEON on ARM) through `fearless_simd`, which sets the minimum Rust to 1.89. The optional `parallel` feature threads the fast matmul without changing results (tested on 64-bit platforms).
+Tensors, execution plans and the CPU backends for [oxfuse](https://github.com/sara-star-quant/oxfuse) graphs: a reference backend and a fast backend that returns the same bits on the [tested platforms](https://github.com/sara-star-quant/oxfuse#platforms) (Linux and Windows on arm64 and x86_64, macOS on arm64). The fast matmul and `Sigmoid` run on SIMD vectors picked at run time (AVX2 or AVX-512 on x86, NEON on ARM) through `fearless_simd`, which sets the minimum Rust to 1.89. The optional `parallel` feature threads the fast matmul without changing results (tested on 64-bit platforms).
 
 **For AI work:** run a graph on a reference backend and on a fast backend that agree bit for bit. Use the pair as a numerical baseline or an oracle in tests; `analyze` and `analyze_box` give a bound or an enclosure of the reference arithmetic, for one input or a whole box of them. Not for large models, training or production inference ([use cases](https://github.com/sara-star-quant/oxfuse/blob/main/docs/use-cases.md)).
 

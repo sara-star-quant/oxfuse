@@ -115,6 +115,10 @@ mod enabled {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let out = oxfuse(&args);
         if !out.status.success() && text(&out.stderr).contains("no adapter") {
+            assert!(
+                std::env::var_os("OXFUSE_REQUIRE_ADAPTER").is_none(),
+                "OXFUSE_REQUIRE_ADAPTER is set but no adapter exists"
+            );
             return None;
         }
         // The GPU backend refuses Softmax by name; the fixture still runs on the CPU backends.
@@ -184,7 +188,8 @@ mod enabled {
             // MatMul on the device fuses multiply-add, but dyadic fixtures are exact anyway.
             match run_fixture(&name, Some("wgpu")) {
                 Some(got) => assert_fixture_output(&name, &got, "wgpu"),
-                None => return,
+                // Refused for Softmax, or no adapter: the other fixtures still run.
+                None => continue,
             }
         }
     }

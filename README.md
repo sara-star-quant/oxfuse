@@ -69,7 +69,7 @@ Errors carry a code and a location: ``error[E017]: node `y`: MatMul: inner dimen
 
 - **Same bits on the tested platforms.** `MatMul` is one fused multiply-add per step in ascending `k`. `Sigmoid` uses an `exp` written for this project. The reference and the fast CPU backend agree bit for bit on x86 and ARM, at any SIMD level and thread count. A NaN's sign and payload are the one thing IEEE 754 leaves to the hardware.
 - **Exact optimizer.** Four passes (constant folding, layout elision, common-subexpression elimination, dead-code elimination) never change an output bit, infinity and signed zero included.
-- **A GPU is measured, not trusted.** `MatMul` matches the reference bit for bit on the measured devices that fuse the same way (Apple silicon through Metal and a Tesla T4; [docs/adapters.md](docs/adapters.md) lists the chips); every other op has a documented bound. `oxfuse gpu-selftest` measures any adapter.
+- **A GPU is measured, not trusted.** `MatMul` matches the reference bit for bit on the measured devices that fuse the same way (Apple silicon through Metal and a Tesla T4; [docs/adapters.md](docs/adapters.md) lists the chips); the other ops are exact or have a documented bound, except `Softmax`, which the GPU backend refuses. `oxfuse gpu-selftest` measures any adapter.
 - **Malformed input is rejected, not guessed.** Every error has a stable code and the JSON path of the offender; sizes and element counts are bounded before anything is allocated.
 
 The precise rules are in [docs/semantics.md](docs/semantics.md).
@@ -109,13 +109,13 @@ Every claim maps to a row and a reproduction command in [docs/claims.md](docs/cl
 | `Reshape` | 1 | `shape` | element count must match |
 | `Transpose` | 1 | `perm` | output dim `i` is input dim `perm[i]` |
 
-`f32` only, row-major. CPU by default; an optional GPU backend (`--features wgpu`, `--backend wgpu`) is measured on the devices in [docs/adapters.md](docs/adapters.md), with no support claimed for any device. Not supported: broadcasting in `MatMul`, batched `MatMul`, `-1` in `Reshape`, NaN or infinity in JSON files, a GPU in the default build. The plan for more operators is in [ROADMAP.md](ROADMAP.md).
+`f32` only, row-major. CPU by default; an optional GPU backend (`--features wgpu`, `--backend wgpu`) is measured on the devices in [docs/adapters.md](docs/adapters.md), with no support claimed for any device. The GPU backend refuses `Softmax`, a graph with more than 10,000 values and outputs together and tensors over the device's storage-buffer limit. Not supported: broadcasting in `MatMul`, batched `MatMul`, `-1` in `Reshape`, NaN or infinity in JSON files, a GPU in the default build. The plan for more operators is in [ROADMAP.md](ROADMAP.md).
 
 For production inference, large models, training or speed-critical CPU work, use ONNX Runtime (through `ort`), `tract`, `candle` or `burn`; [docs/comparison.md](docs/comparison.md) quotes what several of the others say about themselves.
 
 ## Platforms
 
-Every pull request runs the full test suite, the threaded tests and the sweep that hashes all 2^32 `exp` and `Sigmoid` inputs on five platforms. The hash must come out the same on all of them. The macOS job does not block a merge; a release needs it green.
+Every pull request that changes code runs the tests, the threaded tests and the sweep that hashes all 2^32 `exp` and `Sigmoid` inputs on five platforms. The GPU tests run on one of them, Linux x86_64, on a software adapter. The hash must come out the same on all of them. The macOS job does not block a merge; a release needs it green.
 
 | OS | Architecture | CI runner |
 |---|---|---|

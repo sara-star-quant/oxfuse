@@ -12,6 +12,7 @@ lint:
 
 test:
     cargo test --workspace --locked
+    cargo test -p oxfuse --features onnx --locked --test onnx
 
 # Build everything and run every test on the oldest supported compiler.
 msrv:
@@ -123,8 +124,8 @@ bench-check:
 
 # The CLI built with the GPU backend: lint and tests (needs an adapter, or the tests do nothing).
 test-wgpu:
-    cargo clippy -p oxfuse -p oxfuse-wgpu --all-targets --features oxfuse/wgpu --locked -- -D warnings
-    cargo test -p oxfuse -p oxfuse-wgpu --features oxfuse/wgpu --locked
+    cargo clippy -p oxfuse -p oxfuse-wgpu --all-targets --features oxfuse/wgpu,oxfuse/onnx --locked -- -D warnings
+    cargo test -p oxfuse -p oxfuse-wgpu --features oxfuse/wgpu,oxfuse/onnx --locked
 
 # Hash of exp and sigmoid over all 2^32 inputs, on this machine. CI runs it on every OS: one hash everywhere.
 exp-sweep:
