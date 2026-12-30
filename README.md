@@ -115,7 +115,7 @@ For production inference, large models, training or speed-critical CPU work, use
 
 ## Platforms
 
-Every pull request that changes code runs the tests, the threaded tests and the sweep that hashes all 2^32 `exp` and `Sigmoid` inputs on five platforms. The GPU tests run on one of them, Linux x86_64, on a software adapter. The hash must come out the same on all of them. The macOS job does not block a merge; a release needs it green.
+Every pull request that changes code runs the tests, the threaded tests and the sweep that hashes all 2^32 `exp` and `Sigmoid` inputs on five platforms. The hash must come out the same on all of them. The GPU tests run on one of them, Linux x86_64, on a software adapter. The macOS job does not block a merge; a release needs it green.
 
 | OS | Architecture | CI runner |
 |---|---|---|
