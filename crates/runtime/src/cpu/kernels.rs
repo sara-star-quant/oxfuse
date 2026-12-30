@@ -139,6 +139,13 @@ mod tests {
         values.iter().map(|v| v.to_bits()).collect()
     }
 
+    /// Bits with every NaN as one value: the sign of a NaN from arithmetic
+    /// depends on operand order (docs/semantics.md).
+    fn value_bits(values: &[f32]) -> Vec<u32> {
+        let one = |v: &f32| if v.is_nan() { f32::NAN } else { *v };
+        values.iter().map(|v| one(v).to_bits()).collect()
+    }
+
     /// Deterministic values in [-2, 2), non-dyadic so every sum rounds.
     fn values(len: usize, seed: u64) -> Vec<f32> {
         let mut state = seed;
@@ -328,8 +335,8 @@ mod tests {
             a[k + 1] = f32::NAN;
             let b = values(k * n, 52);
             assert_eq!(
-                bits(&matmul_tiled(&a, &b, m, k, n, 2, NC)),
-                bits(&reference_matmul(&a, &b, m, k, n)),
+                value_bits(&matmul_tiled(&a, &b, m, k, n, 2, NC)),
+                value_bits(&reference_matmul(&a, &b, m, k, n)),
                 "n={n}"
             );
         }
@@ -346,10 +353,10 @@ mod tests {
         b[8] = f32::NEG_INFINITY;
         b[3] = -0.0;
         a[12] = -0.0;
-        let want = bits(&reference_matmul(&a, &b, m, k, n));
+        let want = value_bits(&reference_matmul(&a, &b, m, k, n));
         for (kc, nc) in [(1, 1), (2, 3), (KC, NC)] {
             assert_eq!(
-                bits(&matmul_tiled(&a, &b, m, k, n, kc, nc)),
+                value_bits(&matmul_tiled(&a, &b, m, k, n, kc, nc)),
                 want,
                 "kc={kc} nc={nc}"
             );
@@ -384,10 +391,10 @@ mod tests {
             for (i, v) in b.iter_mut().enumerate().filter(|(i, _)| i % 7 == 3) {
                 *v = special[(i / 7) % special.len()];
             }
-            let want = bits(&reference_matmul(&a, &b, m, k, n));
+            let want = value_bits(&reference_matmul(&a, &b, m, k, n));
             for (kc, nc) in [(1, W), (3, W + 1), (KC, NC)] {
                 assert_eq!(
-                    bits(&matmul_tiled(&a, &b, m, k, n, kc, nc)),
+                    value_bits(&matmul_tiled(&a, &b, m, k, n, kc, nc)),
                     want,
                     "m={m} k={k} n={n} kc={kc} nc={nc}"
                 );
