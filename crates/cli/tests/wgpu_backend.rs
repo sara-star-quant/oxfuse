@@ -48,7 +48,12 @@ mod enabled {
     ];
 
     fn no_adapter(out: &Output) -> bool {
-        !out.status.success() && text(&out.stderr).contains("no adapter")
+        let none = !out.status.success() && text(&out.stderr).contains("no adapter");
+        assert!(
+            !none || std::env::var_os("OXFUSE_REQUIRE_ADAPTER").is_none(),
+            "OXFUSE_REQUIRE_ADAPTER is set but no adapter exists"
+        );
+        none
     }
 
     #[test]
