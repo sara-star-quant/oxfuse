@@ -71,7 +71,7 @@ jobs:
       # The NumPy float64 oracle: the committed expected outputs must match.
       - run: |
           python3 -m venv .venv
-          .venv/bin/pip install -r scripts/requirements.txt
+          .venv/bin/pip install --require-hashes -r scripts/requirements.txt
           .venv/bin/python -I scripts/gen_expected.py examples --check
           .venv/bin/python -I scripts/gen_expected.py corpus --check
 
@@ -233,7 +233,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - run: python3 -m pip install -r scripts/requirements-onnx.txt
+      - run: python3 -m pip install --require-hashes -r scripts/requirements-onnx.txt
       - name: CPU
         run: lscpu | grep -E "Model name|Architecture|Flags" | cut -c1-200
       - run: cargo build --release -p oxfuse --features onnx --locked

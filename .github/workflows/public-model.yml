@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - run: python3 -m pip install -r scripts/requirements-onnx.txt
+      - run: python3 -m pip install --require-hashes -r scripts/requirements-onnx.txt
       - run: cargo build --release -p oxfuse --features onnx --locked
       - run: python3 -I scripts/public_model.py fetch --out "$RUNNER_TEMP/model"
       - name: CPU
