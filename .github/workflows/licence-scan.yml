@@ -26,7 +26,7 @@ jobs:
           python-version: "3.12"
       - run: sudo apt-get update && sudo apt-get install -y libmagic1
       # pluggy 1.5.0: ScanCode 32.5.0 does not start with newer pluggy releases.
-      - run: python3 -m pip install --require-hashes -r scripts/requirements-scan.txt
+      - run: python3 -m pip install --require-hashes -r scripts/licence-scan/requirements.txt
       - name: ScanCode (licences, copyrights)
         # The check's own test plants other licences and holders on purpose.
         run: scancode --license --copyright --json-pp scancode.json --processes 2 --ignore ".git/*" --ignore "*/scripts/test_licence_scan_check.py" .
