@@ -11,6 +11,7 @@
 [![coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/sara-star-quant/oxfuse/badges/coverage.json)](https://github.com/sara-star-quant/oxfuse/actions/workflows/coverage.yml)
 [![kani](https://github.com/sara-star-quant/oxfuse/actions/workflows/kani.yml/badge.svg)](https://github.com/sara-star-quant/oxfuse/actions/workflows/kani.yml)
 [![mutants](https://github.com/sara-star-quant/oxfuse/actions/workflows/mutants.yml/badge.svg)](docs/mutation-testing.md)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/19145/badge)](https://www.bestpractices.dev/projects/19145)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/sara-star-quant/oxfuse/badge)](https://scorecard.dev/viewer/?uri=github.com/sara-star-quant/oxfuse)
 
 Define a small float32 graph once (JSON, or an ONNX model), type-check it, optimize it without changing a result bit and run it on a reference CPU backend, a fast SIMD CPU backend or, optionally, a GPU through wgpu. The CPU results are the same bits on every tested platform (Linux and Windows on arm64 and x86_64, macOS on arm64). Every claim has a test and a row in [docs/claims.md](docs/claims.md).
