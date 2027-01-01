@@ -8,6 +8,13 @@ updates:
       # wgpu and naga must move together: crates/wgpu pins naga to the wgpu version.
       wgpu:
         patterns: ["wgpu", "naga"]
+  - package-ecosystem: pip
+    directory: /scripts
+    schedule:
+      interval: weekly
+    ignore:
+      # ScanCode 32.5.0 does not start with newer pluggy releases.
+      - dependency-name: pluggy
   - package-ecosystem: github-actions
     directory: /
     schedule:
