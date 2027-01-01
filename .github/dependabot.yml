@@ -12,6 +12,9 @@ updates:
     directory: /scripts
     schedule:
       interval: weekly
+    groups:
+      python:
+        patterns: ["*"]
     ignore:
       # ScanCode 32.5.0 does not start with newer pluggy releases.
       - dependency-name: pluggy

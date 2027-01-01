@@ -2,7 +2,7 @@ name: licence-scan
 
 # Scans the repository for licences and copyright holders with ScanCode and
 # checks the findings against scripts/licence_scan_check.py. Runs on release
-# branches, weekly on main, and on demand. The snippet scan (SCANOSS) is a local release step,
+# branches, Python dependency updates, weekly on main, and on demand. The snippet scan (SCANOSS) is a local release step,
 # `just licence-snippets`: its free API rate-limits hosted runners.
 
 on:
@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   scan:
-    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release-') || startsWith(github.head_ref, 'licence-')
+    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release-') || startsWith(github.head_ref, 'licence-') || startsWith(github.head_ref, 'dependabot/pip/')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
