@@ -21,9 +21,10 @@ python3 -I scripts/public_model.py run model/iris.onnx --oxfuse target/release/o
 
 The `public-model` workflow runs the same commands on a hosted runner (dispatch only).
 
-## Result (onnxruntime 1.31.0)
+## Result (onnxruntime 1.31.0 and 1.32.0)
 
-The same counts come out on an arm64 laptop and on a hosted x86_64 runner (the `public-model` workflow).
+The same counts come out on an arm64 laptop with 1.31.0 and on a hosted x86_64 runner with 1.31.0 and 1.32.0 (the `public-model` workflow).
+
 | Check | Result |
 |---|---|
 | Final probabilities inside the enclosure | 450 of 450 |
@@ -35,7 +36,7 @@ The same counts come out on an arm64 laptop and on a hosted x86_64 runner (the `
 ## Limits
 
 - The enclosure is the range of this project's reference arithmetic, which has its own `exp` and a fixed order of summation. Inside means onnxruntime lies in that range, not that onnxruntime computes the same bits. onnxruntime's `Softmax` is up to 18 ulp from the float64 result on random rows; the enclosure around these probabilities is wider than that, so it passes here. A different row or model can come out outside without a defect in either side.
-- One model, 150 rows, one machine and one onnxruntime version. The numbers say nothing about other models.
+- One model, 150 rows and the machines and onnxruntime versions above. The numbers say nothing about other models.
 - `Softmax` runs on the reference and CPU backends only; the GPU backend refuses it by name.
 - The box result needs the measurement to be within the box. It does not cover other kinds of input error.
 

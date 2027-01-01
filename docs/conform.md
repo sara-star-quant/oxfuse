@@ -61,7 +61,7 @@ Steps print in execution order and the last line names the first one that is out
 
 ## Measured against onnxruntime
 
-`scripts/conform_vs_ort.py` builds seeded networks (64 wide, depth 2 to 12), runs them in onnxruntime 1.31.0 with graph optimizations off (`scripts/ort_trace.py` writes the outputs and the trace), and runs `conform` with and without `--trace`. CI runs it on a native x86_64 and a native arm64 runner and prints the CPU model. Gates: an unmodified network is never outside, and a layer whose weights are rounded to float16 is outside step by step at depth 8 with the first outside step on that layer. On an Apple M1 Pro (2026-12-10, 10 seeds per row):
+`scripts/conform_vs_ort.py` builds seeded networks (64 wide, depth 2 to 12), runs them in onnxruntime (the version in `scripts/requirements-onnx.txt`) with graph optimizations off (`scripts/ort_trace.py` writes the outputs and the trace), and runs `conform` with and without `--trace`. CI runs it on a native x86_64 and a native arm64 runner and prints the CPU model. Gates: an unmodified network is never outside, and a layer whose weights are rounded to float16 is outside step by step at depth 8 with the first outside step on that layer. On an Apple M1 Pro with onnxruntime 1.31.0 (2026-12-10, 10 seeds per row):
 
 | Network | Whole graph | Step by step |
 |---|---|---|
