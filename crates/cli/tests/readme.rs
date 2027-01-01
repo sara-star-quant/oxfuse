@@ -54,6 +54,47 @@ fn the_readme_output_is_what_the_binary_prints() {
     assert_eq!(shown, String::from_utf8(output.stdout).unwrap().trim());
 }
 
+#[test]
+fn the_readme_conform_output_is_what_the_binary_prints() {
+    let readme = read("README.md");
+    let section = readme
+        .split("## For AI development and experiments")
+        .nth(1)
+        .expect("README has an AI section");
+    let shown = section
+        .split("```text\n")
+        .nth(1)
+        .and_then(|rest| rest.split("```").next())
+        .expect("the AI section shows the conform output");
+    let examples = root().join("examples");
+    let oxfuse = |args: &[&std::ffi::OsStr]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_oxfuse"))
+            .args(args)
+            .arg("--inputs")
+            .arg(examples.join("tiny_mlp.inputs.json"))
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let graph = examples.join("tiny_mlp.json");
+    let outputs = Path::new(env!("CARGO_TARGET_TMPDIR")).join("readme_conform.json");
+    let printed = oxfuse(&[
+        "run".as_ref(),
+        graph.as_ref(),
+        "--backend".as_ref(),
+        "cpu".as_ref(),
+    ]);
+    fs::write(&outputs, printed).unwrap();
+    let verdict = oxfuse(&[
+        "conform".as_ref(),
+        outputs.as_ref(),
+        "--graph".as_ref(),
+        graph.as_ref(),
+    ]);
+    assert_eq!(shown.trim(), verdict.trim());
+}
+
 fn relative_links(markdown: &str) -> Vec<String> {
     let mut links = Vec::new();
     let mut rest = markdown;
